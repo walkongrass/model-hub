@@ -93,6 +93,7 @@ export OPENAI_API_KEY="sk-lh-..."
 | 记账 | 每次调用记录 token、耗时、状态、错误，并保存请求体/响应体（截断至 2 万字符）供明细查看；SSE 流式从末帧提取 usage，缺失时标记为估算 |
 | 明细保留 | 默认保留 90 天（可在界面改为 1~3650 天），网关启动时及之后每小时自动清理过期请求明细（含请求/响应体），也可点「立即清理过期明细」手动触发 |
 | 缓存命中率 | `cache_read / 总输入`：Anthropic 协议分母为 `input_tokens + cache_read + cache_write`，OpenAI 协议分母为 `prompt_tokens`（已含 cached） |
+| 用量统计页 | 默认展示近 7 天、开启定时刷新（10 秒）；定时刷新开关与间隔的修改会自动记在本机，下次启动沿用 |
 
 ## 构建与打包
 
@@ -106,7 +107,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install-msvc.ps1
 powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
 ```
 
-产物：`target\x86_64-pc-windows-msvc\release\bundle\nsis\Model Hub_0.4.2_x64-setup.exe`（按当前用户安装，无需管理员；WebView2 缺失时安装器会引导安装）。
+产物：`target\x86_64-pc-windows-msvc\release\bundle\nsis\Model Hub_0.4.3_x64-setup.exe`（按当前用户安装，无需管理员；WebView2 缺失时安装器会引导安装）。
 
 > 说明：Tauri 官方 Windows 目标要求 MSVC 工具链。用 MinGW（`windows-gnu`）虽能链接出 exe，但资源合并失败会导致 WebView2 初始化卡死，请不要用 GNU 工具链打桌面包；`gateway-cli` 不受此限制。
 

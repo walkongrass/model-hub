@@ -123,8 +123,10 @@ async function init() {
   $("btn-create-key").onclick = createKey;
   $("btn-refresh-stats").onclick = () => loadStats();
   $("stats-days").onchange = () => loadStats();
-  $("stats-auto").onchange = setupAutoRefresh;
-  $("stats-interval").onchange = setupAutoRefresh;
+  $("stats-auto").onchange = () => { saveStatsPrefs(); setupAutoRefresh(); };
+  $("stats-interval").onchange = () => { saveStatsPrefs(); setupAutoRefresh(); };
+  loadStatsPrefs();
+  setupAutoRefresh();
   $("chart-metric").onchange = (e) => { usageChartMetric = e.target.value; renderUsageChart(lastByDay, usageChartMetric); };
   let chartResizeTimer = null;
   window.addEventListener("resize", () => {
@@ -139,8 +141,6 @@ async function init() {
       $("stats-sub-" + t.dataset.subtab).classList.add("active");
     };
   });
-  $("stats-days").onchange = loadStats;
-
   await Promise.all([loadChannels(), loadKeys()]);
   renderSnippets();
   await loadStats();
@@ -586,10 +586,41 @@ function renderUsageChart(rows, metric) {
     `<span class="legend-item"><i style="background:${CHART_COLORS[mi % CHART_COLORS.length]}"></i>${esc(m)}</span>`).join("");
 }
 
+const STATS_PREFS_KEY = "model_hub_stats_prefs";
+const STATS_PREFS_DEFAULT = { auto: true, interval: 10 };
+
+function loadStatsPrefs() {
+  let prefs = { ...STATS_PREFS_DEFAULT };
+  try {
+    const raw = localStorage.getItem(STATS_PREFS_KEY);
+    if (raw) {
+      const saved = JSON.parse(raw);
+      if (typeof saved.auto === "boolean") prefs.auto = saved.auto;
+      if ([10, 30, 60, 300].includes(Number(saved.interval))) prefs.interval = Number(saved.interval);
+    }
+  } catch (e) {
+    console.warn("read stats prefs failed", e);
+  }
+  $("stats-auto").checked = prefs.auto;
+  $("stats-interval").value = String(prefs.interval);
+  return prefs;
+}
+
+function saveStatsPrefs() {
+  try {
+    localStorage.setItem(STATS_PREFS_KEY, JSON.stringify({
+      auto: $("stats-auto").checked,
+      interval: Number($("stats-interval").value) || STATS_PREFS_DEFAULT.interval,
+    }));
+  } catch (e) {
+    console.warn("save stats prefs failed", e);
+  }
+}
+
 function setupAutoRefresh() {
   if (statsAutoTimer) { clearInterval(statsAutoTimer); statsAutoTimer = null; }
   if (!$("stats-auto") || !$("stats-auto").checked) return;
-  const sec = Number($("stats-interval")?.value) || 30;
+  const sec = Number($("stats-interval")?.value) || STATS_PREFS_DEFAULT.interval;
   statsAutoTimer = setInterval(() => {
     if (!$("stats-auto").checked) { clearInterval(statsAutoTimer); statsAutoTimer = null; return; }
     loadStats(true);
