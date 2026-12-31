@@ -129,16 +129,26 @@ async function init() {
   setupAutoRefresh();
   $("chart-metric").onchange = (e) => { usageChartMetric = e.target.value; renderUsageChart(lastByDay, usageChartMetric); };
   let chartResizeTimer = null;
-  window.addEventListener("resize", () => {
+  const redrawChart = () => {
     clearTimeout(chartResizeTimer);
-    chartResizeTimer = setTimeout(() => renderUsageChart(lastByDay, usageChartMetric), 120);
-  });
+    chartResizeTimer = setTimeout(() => renderUsageChart(lastByDay, usageChartMetric), 60);
+  };
+  if (typeof ResizeObserver !== "undefined") {
+    let lastChartW = 0;
+    new ResizeObserver((entries) => {
+      const w = Math.round(entries[0]?.contentRect?.width || 0);
+      if (w > 0 && w !== lastChartW) { lastChartW = w; redrawChart(); }
+    }).observe($("usage-chart"));
+  } else {
+    window.addEventListener("resize", redrawChart);
+  }
   document.querySelectorAll(".subtab").forEach((t) => {
     t.onclick = () => {
       document.querySelectorAll(".subtab").forEach((x) => x.classList.remove("active"));
       document.querySelectorAll("#tab-stats .subpanel").forEach((x) => x.classList.remove("active"));
       t.classList.add("active");
       $("stats-sub-" + t.dataset.subtab).classList.add("active");
+      if (t.dataset.subtab === "overview") renderUsageChart(lastByDay, usageChartMetric);
     };
   });
   await Promise.all([loadChannels(), loadKeys()]);
@@ -525,7 +535,8 @@ codex`;
 
 function renderUsageChart(rows, metric) {
   const el = $("usage-chart"), legend = $("usage-chart-legend");
-  if (!el) return;
+  // 容器隐藏时 clientWidth=0，若按回退宽度渲染会在切回后被 CSS 拉伸放大
+  if (!el || el.clientWidth < 1) return;
   if (!rows || !rows.length) {
     el.innerHTML = '<div class="hint">暂无按日期的用量数据。</div>';
     legend.innerHTML = "";
@@ -554,12 +565,12 @@ function renderUsageChart(rows, metric) {
     return { date: d, parts, total };
   });
   const max = Math.max(1, ...data.map((d) => d.total));
-  // SVG 宽度跟随容器实际宽度，保证当前窗口内完整展示且文字不被缩放
-  const W = Math.max(480, Math.round(el.clientWidth || 960)), H = 280, L = 60, R = 12, T = 14, B = 42;
+  // SVG 宽度严格等于容器实际宽度，保证当前窗口内完整展示且文字不被缩放
+  const W = Math.round(el.clientWidth), H = 280, L = 60, R = 12, T = 14, B = 42;
   const plotW = W - L - R, plotH = H - T - B;
   const slot = plotW / Math.max(1, data.length);
   const barW = Math.max(4, Math.min(28, slot * 0.68));
-  let svg = `<svg viewBox="0 0 ${W} ${H}" class="usage-bar-svg" role="img" aria-label="按日期与模型的用量柱状图">`;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="usage-bar-svg" role="img" aria-label="按日期与模型的用量柱状图">`;
   for (let i = 0; i <= 4; i++) {
     const y = T + plotH - (i / 4) * plotH;
     svg += `<line x1="${L}" y1="${y.toFixed(1)}" x2="${W - R}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-width="1"/>`;
