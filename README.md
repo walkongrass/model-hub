@@ -107,7 +107,7 @@ powershell -ExecutionPolicy Bypass -File scripts\install-msvc.ps1
 powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
 ```
 
-产物：`target\x86_64-pc-windows-msvc\release\bundle\nsis\Model Hub_0.4.4_x64-setup.exe`（按当前用户安装，无需管理员；WebView2 缺失时安装器会引导安装）。
+产物：`target\x86_64-pc-windows-msvc\release\bundle\nsis\Model Hub_0.4.5_x64-setup.exe`（按当前用户安装，无需管理员；WebView2 缺失时安装器会引导安装）。
 
 > 说明：Tauri 官方 Windows 目标要求 MSVC 工具链。用 MinGW（`windows-gnu`）虽能链接出 exe，但资源合并失败会导致 WebView2 初始化卡死，请不要用 GNU 工具链打桌面包；`gateway-cli` 不受此限制。
 

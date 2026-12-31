@@ -681,9 +681,9 @@ async function loadStats(silent = false) {
         <col style="width:6%"><col style="width:5%"><col style="width:6%"><col style="width:5%">
         <col style="width:5%"><col style="width:12%">
       </colgroup><thead><tr>
-        <th>通道</th><th>状态</th><th>优先级</th><th>时间段</th>
-        <th>统一模型</th><th>上游模型</th><th>请求</th><th>失败</th>
-        <th>输入</th><th>输出</th><th>缓存读</th><th>命中率</th><th>耗时</th><th>Token 占比</th>
+        <th>通道</th><th>状态</th><th class="num">优先级</th><th>时间段</th>
+        <th>统一模型</th><th>上游模型</th><th class="num">请求</th><th class="num">失败</th>
+        <th class="num">输入</th><th class="num">输出</th><th class="num">缓存读</th><th class="num">命中率</th><th class="num">耗时</th><th>Token 占比</th>
       </tr></thead><tbody>${merged.map(({ st, r }) => {
         const pct = totalTok > 0 ? (tokOf(r) / totalTok) * 100 : 0;
         const badge = st
@@ -716,7 +716,7 @@ async function loadStats(silent = false) {
         <col style="width:22%"><col style="width:13%"><col style="width:7%"><col style="width:6%"><col style="width:6%">
       </colgroup><thead><tr>
         <th>时间</th><th>类型</th><th>本地 Key</th><th>统一模型</th><th>通道 / 上游模型</th>
-        <th>in/out</th><th>耗时</th><th>状态</th><th></th>
+        <th class="num">in/out</th><th class="num">耗时</th><th>状态</th><th></th>
       </tr></thead>
       <tbody>${items.map((l) => `<tr>
         <td class="nowrap">${esc((l.ts || "").replace("T", " ").slice(5, 19))}</td>

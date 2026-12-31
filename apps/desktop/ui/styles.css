@@ -132,7 +132,7 @@ pre { background: #111827; border: 1px solid var(--border); border-radius: 8px; 
 .fit-table { table-layout: fixed; width: 100%; font-size: 11px; }
 .fit-table th, .fit-table td { padding: 5px 5px; overflow-wrap: anywhere; vertical-align: middle; }
 .fit-table th { white-space: normal; line-height: 1.25; }
-.fit-table td.num { white-space: nowrap; }
+.fit-table th.num, .fit-table td.num { text-align: right; white-space: nowrap; }
 .fit-table .nowrap { white-space: normal; }
 .fit-table .bar-pct { min-width: 34px; font-size: 11px; }
 .fit-table .bar-bg { min-width: 18px; }
