@@ -30,7 +30,9 @@ pub struct Usage {
 }
 
 pub fn extract_usage(v: &Value, protocol: Protocol) -> Usage {
-    let Some(u) = v.get("usage") else { return Usage::default() };
+    let Some(u) = v.get("usage") else {
+        return Usage::default();
+    };
     let num = |key: &str| u.get(key).and_then(|x| x.as_i64()).unwrap_or(0);
     match protocol {
         Protocol::Anthropic => Usage {
@@ -87,9 +89,9 @@ pub fn strip_thinking_blocks(body: &mut Value) -> usize {
         }
     }
     // 剥离后 content 变空的消息一并移除，避免上游拒绝空内容
-    msgs.retain(|m| {
-        !matches!(m.get("content").and_then(|c| c.as_array()), Some(arr) if arr.is_empty())
-    });
+    msgs.retain(
+        |m| !matches!(m.get("content").and_then(|c| c.as_array()), Some(arr) if arr.is_empty()),
+    );
     removed
 }
 
@@ -160,7 +162,9 @@ fn anthropic_to_openai_request(body: &Value, model: &str) -> Value {
     if let Some(arr) = body.get("messages").and_then(|v| v.as_array()) {
         for msg in arr {
             let role = msg.get("role").and_then(|v| v.as_str()).unwrap_or("user");
-            let Some(content) = msg.get("content") else { continue };
+            let Some(content) = msg.get("content") else {
+                continue;
+            };
 
             if let Some(s) = content.as_str() {
                 if !s.is_empty() {
@@ -168,7 +172,9 @@ fn anthropic_to_openai_request(body: &Value, model: &str) -> Value {
                 }
                 continue;
             }
-            let Some(blocks) = content.as_array() else { continue };
+            let Some(blocks) = content.as_array() else {
+                continue;
+            };
             let mut text_buf = String::new();
             let mut tool_calls: Vec<Value> = Vec::new();
 
@@ -213,13 +219,20 @@ fn anthropic_to_openai_request(body: &Value, model: &str) -> Value {
                 messages.push(json!({"role": role, "content": text_buf}));
             }
             if !tool_calls.is_empty() {
-                messages.push(json!({"role": "assistant", "content": null, "tool_calls": tool_calls}));
+                messages
+                    .push(json!({"role": "assistant", "content": null, "tool_calls": tool_calls}));
             }
         }
     }
 
     let mut out = json!({"model": model, "messages": messages});
-    for k in ["max_tokens", "temperature", "top_p", "stop_sequences", "stream"] {
+    for k in [
+        "max_tokens",
+        "temperature",
+        "top_p",
+        "stop_sequences",
+        "stream",
+    ] {
         if let Some(v) = body.get(k) {
             out[k] = v.clone();
         }
@@ -275,7 +288,10 @@ fn openai_to_anthropic_request(body: &Value, model: &str) -> Value {
                 continue;
             }
             if role == "tool" {
-                let id = msg.get("tool_call_id").and_then(|v| v.as_str()).unwrap_or("");
+                let id = msg
+                    .get("tool_call_id")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
                 let content = match msg.get("content") {
                     Some(Value::String(s)) => Value::String(s.clone()),
                     Some(other) => other.clone(),
@@ -305,7 +321,8 @@ fn openai_to_anthropic_request(body: &Value, model: &str) -> Value {
                         .and_then(|x| x.as_str())
                         .unwrap_or("{}");
                     let input: Value = serde_json::from_str(args_raw).unwrap_or_else(|_| json!({}));
-                    blocks.push(json!({"type": "tool_use", "id": id, "name": name, "input": input}));
+                    blocks
+                        .push(json!({"type": "tool_use", "id": id, "name": name, "input": input}));
                 }
             }
             if !blocks.is_empty() {
@@ -320,7 +337,8 @@ fn openai_to_anthropic_request(body: &Value, model: &str) -> Value {
     if !sys.is_empty() {
         out["system"] = json!(sys);
     }
-    let max_tokens = body.get("max_completion_tokens")
+    let max_tokens = body
+        .get("max_completion_tokens")
         .or_else(|| body.get("max_tokens"))
         .and_then(|v| v.as_i64())
         .unwrap_or(4096);
@@ -375,7 +393,10 @@ fn anthropic_to_openai_response(body: &Value) -> Value {
             }
         }
     }
-    let stop_reason = body.get("stop_reason").and_then(|x| x.as_str()).unwrap_or("end_turn");
+    let stop_reason = body
+        .get("stop_reason")
+        .and_then(|x| x.as_str())
+        .unwrap_or("end_turn");
     let finish_reason = match stop_reason {
         "tool_use" => "tool_calls",
         "max_tokens" => "length",
@@ -401,7 +422,10 @@ fn anthropic_to_openai_response(body: &Value) -> Value {
 
 fn openai_to_anthropic_response(body: &Value) -> Value {
     let mut content: Vec<Value> = Vec::new();
-    let choice = body.get("choices").and_then(|v| v.as_array()).and_then(|a| a.first());
+    let choice = body
+        .get("choices")
+        .and_then(|v| v.as_array())
+        .and_then(|a| a.first());
     if let Some(ch) = choice {
         let msg = &ch["message"];
         let text = msg.get("content").and_then(|v| v.as_str()).unwrap_or("");
@@ -474,10 +498,16 @@ pub struct SseTranslator {
 impl SseTranslator {
     pub fn new(from: Protocol, to: ClientProtocol, model: &str) -> Self {
         Self {
-            from, to, model: model.to_string(), usage: Usage::default(),
-            started: false, text_started: false,
-            openai_tools: HashMap::new(), anthropic_tools: HashMap::new(),
-            anthropic_tool_order: Vec::new(), stop_reason: "end_turn".into(),
+            from,
+            to,
+            model: model.to_string(),
+            usage: Usage::default(),
+            started: false,
+            text_started: false,
+            openai_tools: HashMap::new(),
+            anthropic_tools: HashMap::new(),
+            anthropic_tool_order: Vec::new(),
+            stop_reason: "end_turn".into(),
         }
     }
 
@@ -496,26 +526,33 @@ impl SseTranslator {
         self.started = true;
         match (self.from, self.to) {
             (Protocol::OpenAi, ClientProtocol::Anthropic) => vec![
-                Self::sse(Some("message_start"), &json!({
-                    "type": "message_start",
-                    "message": {
-                        "id": "msg-lh", "type": "message", "role": "assistant",
-                        "model": self.model, "content": [], "stop_reason": null,
-                        "usage": {"input_tokens": 0, "output_tokens": 0}
-                    }
-                })),
-                Self::sse(Some("content_block_start"), &json!({
-                    "type": "content_block_start", "index": 0,
-                    "content_block": {"type": "text", "text": ""}
-                })),
+                Self::sse(
+                    Some("message_start"),
+                    &json!({
+                        "type": "message_start",
+                        "message": {
+                            "id": "msg-lh", "type": "message", "role": "assistant",
+                            "model": self.model, "content": [], "stop_reason": null,
+                            "usage": {"input_tokens": 0, "output_tokens": 0}
+                        }
+                    }),
+                ),
+                Self::sse(
+                    Some("content_block_start"),
+                    &json!({
+                        "type": "content_block_start", "index": 0,
+                        "content_block": {"type": "text", "text": ""}
+                    }),
+                ),
             ],
-            (Protocol::Anthropic, ClientProtocol::OpenAi) => vec![
-                Self::sse(None, &json!({
+            (Protocol::Anthropic, ClientProtocol::OpenAi) => vec![Self::sse(
+                None,
+                &json!({
                     "id": "chatcmpl-lh", "object": "chat.completion.chunk",
                     "model": self.model,
                     "choices": [{"index": 0, "delta": {"role": "assistant"}, "finish_reason": null}]
-                })),
-            ],
+                }),
+            )],
             _ => vec![],
         }
     }
@@ -525,10 +562,13 @@ impl SseTranslator {
         if data.trim() == "[DONE]" {
             return vec![];
         }
-        let Ok(v) = serde_json::from_str::<Value>(data) else { return vec![] };
+        let Ok(v) = serde_json::from_str::<Value>(data) else {
+            return vec![];
+        };
         let u = match (self.from, v.get("type").and_then(|x| x.as_str())) {
             (Protocol::Anthropic, Some("message_start")) => {
-                let wrapped = json!({"usage": v.pointer("/message/usage").cloned().unwrap_or(Value::Null)});
+                let wrapped =
+                    json!({"usage": v.pointer("/message/usage").cloned().unwrap_or(Value::Null)});
                 extract_usage(&wrapped, self.from)
             }
             _ => extract_usage(&v, self.from),
@@ -544,15 +584,20 @@ impl SseTranslator {
 
     fn openai_chunk(&mut self, v: &Value) -> Vec<String> {
         let mut out = Vec::new();
-        let Some(ch) = v.pointer("/choices/0") else { return out };
+        let Some(ch) = v.pointer("/choices/0") else {
+            return out;
+        };
         if let Some(delta) = ch.get("delta") {
             if let Some(text) = delta.get("content").and_then(|x| x.as_str()) {
                 if !text.is_empty() {
                     self.text_started = true;
-                    out.push(Self::sse(Some("content_block_delta"), &json!({
-                        "type": "content_block_delta", "index": 0,
-                        "delta": {"type": "text_delta", "text": text}
-                    })));
+                    out.push(Self::sse(
+                        Some("content_block_delta"),
+                        &json!({
+                            "type": "content_block_delta", "index": 0,
+                            "delta": {"type": "text_delta", "text": text}
+                        }),
+                    ));
                 }
             }
             if let Some(calls) = delta.get("tool_calls").and_then(|x| x.as_array()) {
@@ -560,7 +605,9 @@ impl SseTranslator {
                 for c in calls {
                     let idx = c.get("index").and_then(|x| x.as_u64()).unwrap_or(0) as usize;
                     let entry = self.openai_tools.entry(idx).or_insert_with(|| ToolAccum {
-                        id: String::new(), name: String::new(), args: String::new(),
+                        id: String::new(),
+                        name: String::new(),
+                        args: String::new(),
                     });
                     if let Some(id) = c.get("id").and_then(|x| x.as_str()) {
                         entry.id = id.to_string();
@@ -590,11 +637,22 @@ impl SseTranslator {
                 if let Some(block) = v.get("content_block") {
                     if block.get("type").and_then(|x| x.as_str()) == Some("tool_use") {
                         self.anthropic_tool_order.push(idx);
-                        self.anthropic_tools.insert(idx, ToolAccum {
-                            id: block.get("id").and_then(|x| x.as_str()).unwrap_or("call_lh").into(),
-                            name: block.get("name").and_then(|x| x.as_str()).unwrap_or("").into(),
-                            args: String::new(),
-                        });
+                        self.anthropic_tools.insert(
+                            idx,
+                            ToolAccum {
+                                id: block
+                                    .get("id")
+                                    .and_then(|x| x.as_str())
+                                    .unwrap_or("call_lh")
+                                    .into(),
+                                name: block
+                                    .get("name")
+                                    .and_then(|x| x.as_str())
+                                    .unwrap_or("")
+                                    .into(),
+                                args: String::new(),
+                            },
+                        );
                     }
                 }
             }
@@ -639,12 +697,19 @@ impl SseTranslator {
                 if let Some(r) = v.pointer("/delta/stop_reason").and_then(|x| x.as_str()) {
                     self.stop_reason = r.to_string();
                 }
-                let finish = if self.stop_reason == "tool_use" { "tool_calls" } else { "stop" };
-                out.push(Self::sse(None, &json!({
-                    "id": "chatcmpl-lh", "object": "chat.completion.chunk",
-                    "model": self.model,
-                    "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]
-                })));
+                let finish = if self.stop_reason == "tool_use" {
+                    "tool_calls"
+                } else {
+                    "stop"
+                };
+                out.push(Self::sse(
+                    None,
+                    &json!({
+                        "id": "chatcmpl-lh", "object": "chat.completion.chunk",
+                        "model": self.model,
+                        "choices": [{"index": 0, "delta": {}, "finish_reason": finish}]
+                    }),
+                ));
             }
             _ => {}
         }
@@ -656,34 +721,51 @@ impl SseTranslator {
         match (self.from, self.to) {
             (Protocol::OpenAi, ClientProtocol::Anthropic) => {
                 if self.text_started {
-                    out.push(Self::sse(Some("content_block_stop"), &json!({
-                        "type": "content_block_stop", "index": 0
-                    })));
+                    out.push(Self::sse(
+                        Some("content_block_stop"),
+                        &json!({
+                            "type": "content_block_stop", "index": 0
+                        }),
+                    ));
                 }
                 let mut idx = if self.text_started { 1 } else { 0 };
                 let mut keys: Vec<usize> = self.openai_tools.keys().copied().collect();
                 keys.sort();
                 for k in keys {
-                    let Some(t) = self.openai_tools.remove(&k) else { continue };
+                    let Some(t) = self.openai_tools.remove(&k) else {
+                        continue;
+                    };
                     out.push(Self::sse(Some("content_block_start"), &json!({
                         "type": "content_block_start", "index": idx,
                         "content_block": {"type": "tool_use", "id": t.id, "name": t.name, "input": {}}
                     })));
-                    out.push(Self::sse(Some("content_block_delta"), &json!({
-                        "type": "content_block_delta", "index": idx,
-                        "delta": {"type": "input_json_delta", "partial_json": t.args}
-                    })));
-                    out.push(Self::sse(Some("content_block_stop"), &json!({
-                        "type": "content_block_stop", "index": idx
-                    })));
+                    out.push(Self::sse(
+                        Some("content_block_delta"),
+                        &json!({
+                            "type": "content_block_delta", "index": idx,
+                            "delta": {"type": "input_json_delta", "partial_json": t.args}
+                        }),
+                    ));
+                    out.push(Self::sse(
+                        Some("content_block_stop"),
+                        &json!({
+                            "type": "content_block_stop", "index": idx
+                        }),
+                    ));
                     idx += 1;
                 }
-                out.push(Self::sse(Some("message_delta"), &json!({
-                    "type": "message_delta",
-                    "delta": {"stop_reason": self.stop_reason},
-                    "usage": {"output_tokens": self.usage.out_tokens}
-                })));
-                out.push(Self::sse(Some("message_stop"), &json!({"type": "message_stop"})));
+                out.push(Self::sse(
+                    Some("message_delta"),
+                    &json!({
+                        "type": "message_delta",
+                        "delta": {"stop_reason": self.stop_reason},
+                        "usage": {"output_tokens": self.usage.out_tokens}
+                    }),
+                ));
+                out.push(Self::sse(
+                    Some("message_stop"),
+                    &json!({"type": "message_stop"}),
+                ));
             }
             (Protocol::Anthropic, ClientProtocol::OpenAi) => {
                 if !self.anthropic_tools.is_empty() {
@@ -788,29 +870,46 @@ mod thinking_stream_tests {
     #[test]
     fn thinking_delta_becomes_reasoning_content_for_openai_client() {
         let mut t = SseTranslator::new(Protocol::Anthropic, ClientProtocol::OpenAi, "coder");
-        let out = t.translate_data(&json!({
-            "type": "content_block_delta", "index": 0,
-            "delta": {"type": "thinking_delta", "thinking": "let me think"}
-        }).to_string());
+        let out = t.translate_data(
+            &json!({
+                "type": "content_block_delta", "index": 0,
+                "delta": {"type": "thinking_delta", "thinking": "let me think"}
+            })
+            .to_string(),
+        );
         assert_eq!(out.len(), 1);
-        assert!(out[0].contains("\"reasoning_content\":\"let me think\""), "{}", out[0]);
+        assert!(
+            out[0].contains("\"reasoning_content\":\"let me think\""),
+            "{}",
+            out[0]
+        );
         // 文本增量仍照常输出 content
-        let out = t.translate_data(&json!({
-            "type": "content_block_delta", "index": 1,
-            "delta": {"type": "text_delta", "text": "42"}
-        }).to_string());
+        let out = t.translate_data(
+            &json!({
+                "type": "content_block_delta", "index": 1,
+                "delta": {"type": "text_delta", "text": "42"}
+            })
+            .to_string(),
+        );
         assert!(out[0].contains("\"content\":\"42\""), "{}", out[0]);
     }
 
     #[test]
     fn tool_calls_carry_index() {
         let mut t = SseTranslator::new(Protocol::Anthropic, ClientProtocol::OpenAi, "coder");
-        t.translate_data(&json!({
-            "type": "content_block_start", "index": 2,
-            "content_block": {"type": "tool_use", "id": "call_1", "name": "noop", "input": {}}
-        }).to_string());
+        t.translate_data(
+            &json!({
+                "type": "content_block_start", "index": 2,
+                "content_block": {"type": "tool_use", "id": "call_1", "name": "noop", "input": {}}
+            })
+            .to_string(),
+        );
         let ev = t.finish_events().join("");
-        assert!(ev.contains("\"index\":0") && ev.contains("\"id\":\"call_1\""), "{}", ev);
+        assert!(
+            ev.contains("\"index\":0") && ev.contains("\"id\":\"call_1\""),
+            "{}",
+            ev
+        );
     }
 }
 

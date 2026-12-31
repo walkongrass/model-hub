@@ -8,7 +8,8 @@ let logsPage = 1;
 let logsPageSize = 20;
 let chFilter = { status: "all", vendor: "all", q: "" };
 let usageChartMetric = "tokens";
-let lastByDay = [];
+let lastUsageRows = [];
+let usageChartGranularity = "day";
 let statsAutoTimer = null;
 let statsLoading = false;
 
@@ -39,6 +40,7 @@ async function init() {
     if (window.__TAURI_INTERNALS__) {
       ADMIN = await window.__TAURI_INTERNALS__.invoke("admin_token");
       ADDR = await window.__TAURI_INTERNALS__.invoke("gateway_addr");
+      $("app-version").textContent = "v" + await window.__TAURI_INTERNALS__.invoke("app_version");
     }
   } catch (e) {
     console.warn("Tauri invoke unavailable", e);
@@ -127,11 +129,20 @@ async function init() {
   $("stats-interval").onchange = () => { saveStatsPrefs(); setupAutoRefresh(); };
   loadStatsPrefs();
   setupAutoRefresh();
-  $("chart-metric").onchange = (e) => { usageChartMetric = e.target.value; renderUsageChart(lastByDay, usageChartMetric); };
+  $("chart-granularity").onchange = (e) => {
+    usageChartGranularity = e.target.value === "hour" ? "hour" : "day";
+    updateChartDaysOptions();
+    updateChartTitle();
+    loadStats();
+  };
+  $("chart-days").onchange = () => loadStats();
+  $("chart-metric").onchange = (e) => { usageChartMetric = e.target.value; renderUsageChart(lastUsageRows, usageChartMetric); };
+  updateChartDaysOptions();
+  updateChartTitle();
   let chartResizeTimer = null;
   const redrawChart = () => {
     clearTimeout(chartResizeTimer);
-    chartResizeTimer = setTimeout(() => renderUsageChart(lastByDay, usageChartMetric), 60);
+    chartResizeTimer = setTimeout(() => renderUsageChart(lastUsageRows, usageChartMetric), 60);
   };
   if (typeof ResizeObserver !== "undefined") {
     let lastChartW = 0;
@@ -148,7 +159,7 @@ async function init() {
       document.querySelectorAll("#tab-stats .subpanel").forEach((x) => x.classList.remove("active"));
       t.classList.add("active");
       $("stats-sub-" + t.dataset.subtab).classList.add("active");
-      if (t.dataset.subtab === "overview") renderUsageChart(lastByDay, usageChartMetric);
+      if (t.dataset.subtab === "overview") renderUsageChart(lastUsageRows, usageChartMetric);
     };
   });
   await Promise.all([loadChannels(), loadKeys()]);
@@ -239,7 +250,10 @@ function renderVendorTemplates() {
 
 function applyVendorTemplate() {
   const sel = $("f-vendor-template");
-  if (sel.value === "") return;
+  if (sel.value === "") {
+    resetForm();
+    return;
+  }
   const t = vendorTemplates[Number(sel.value)];
   if (!t) return;
   $("f-protocol").value = t.protocol;
@@ -352,8 +366,6 @@ function renderChannels() {
       <div class="item-sub">优先级 ${c.priority} · 时间窗 ${(c.allowed_windows || []).length ? esc(c.allowed_windows.map((w) => w.start + "-" + w.end).join("; ")) : "全天"}</div>
       <div class="actions">
         <button class="mini ${c.enabled ? "" : "primary"}" data-toggle-ch="${esc(c.id)}">${c.enabled ? "停用" : "启用"}</button>
-        <button class="mini secondary" data-test="${esc(c.id)}">测试连接</button>
-        <button class="mini" data-models="${esc(c.id)}">模型列表</button>
         <button class="mini" data-edit="${esc(c.id)}">编辑</button>
         <button class="mini danger" data-del="${esc(c.id)}">删除</button>
       </div>
@@ -533,22 +545,35 @@ export OPENAI_API_KEY="${key}"
 codex`;
 }
 
+function updateChartDaysOptions() {
+  const sel = $("chart-days");
+  const current = sel.value;
+  const options = usageChartGranularity === "hour"
+    ? [[1, "近 1 天"], [3, "近 3 天"], [7, "近 7 天"]]
+    : [[7, "近 7 天"], [30, "近 30 天"], [90, "近 90 天"], [365, "近 1 年"]];
+  sel.innerHTML = options.map(([value, label]) => `<option value="${value}">${label}</option>`).join("");
+  if (options.some(([value]) => String(value) === current)) sel.value = current;
+}
+
+function updateChartTitle() {
+  $("usage-chart-title").textContent = usageChartGranularity === "hour"
+    ? "按小时 × 模型用量"
+    : "按日期 × 模型用量";
+}
+
 function renderUsageChart(rows, metric) {
   const el = $("usage-chart"), legend = $("usage-chart-legend");
   // 容器隐藏时 clientWidth=0，若按回退宽度渲染会在切回后被 CSS 拉伸放大
   if (!el || el.clientWidth < 1) return;
   if (!rows || !rows.length) {
-    el.innerHTML = '<div class="hint">暂无按日期的用量数据。</div>';
+    el.innerHTML = `<div class="hint">暂无${usageChartGranularity === "hour" ? "按小时" : "按日期"}的用量数据。</div>`;
     legend.innerHTML = "";
     return;
   }
-  let dates = [...new Set(rows.map((r) => r.date))].sort();
-  const truncated = dates.length > 30;
-  if (truncated) dates = dates.slice(-30);
-  const subset = rows.filter((r) => dates.includes(r.date));
+  const dates = [...new Set(rows.map((r) => r.date))].sort();
   const val = (r) => metric === "requests" ? r.requests : r.tokens;
   const totals = {};
-  for (const r of subset) totals[r.virtual_model] = (totals[r.virtual_model] || 0) + val(r);
+  for (const r of rows) totals[r.virtual_model] = (totals[r.virtual_model] || 0) + val(r);
   let models = Object.keys(totals).sort((a, b) => totals[b] - totals[a]);
   const extra = models.length > 8 ? models.slice(8) : [];
   if (extra.length) models = models.slice(0, 8).concat("其他");
@@ -556,7 +581,7 @@ function renderUsageChart(rows, metric) {
   const data = dates.map((d) => {
     const parts = {};
     let total = 0;
-    for (const r of subset) {
+    for (const r of rows) {
       if (r.date !== d) continue;
       const n = nameOf(r.virtual_model), v = val(r);
       parts[n] = (parts[n] || 0) + v;
@@ -565,18 +590,20 @@ function renderUsageChart(rows, metric) {
     return { date: d, parts, total };
   });
   const max = Math.max(1, ...data.map((d) => d.total));
-  // SVG 宽度严格等于容器实际宽度，保证当前窗口内完整展示且文字不被缩放
-  const W = Math.round(el.clientWidth), H = 280, L = 60, R = 12, T = 14, B = 42;
+  // 小时粒度或较长日期范围允许横向滚动，避免柱体被压得过细。
+  const H = 280, L = 60, R = 12, T = 14, B = 42;
+  const W = Math.max(Math.round(el.clientWidth), L + R + data.length * 18);
   const plotW = W - L - R, plotH = H - T - B;
   const slot = plotW / Math.max(1, data.length);
   const barW = Math.max(4, Math.min(28, slot * 0.68));
-  let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="usage-bar-svg" role="img" aria-label="按日期与模型的用量柱状图">`;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" class="usage-bar-svg" role="img" aria-label="${usageChartGranularity === "hour" ? "按小时" : "按日期"}与模型的用量柱状图">`;
   for (let i = 0; i <= 4; i++) {
     const y = T + plotH - (i / 4) * plotH;
     svg += `<line x1="${L}" y1="${y.toFixed(1)}" x2="${W - R}" y2="${y.toFixed(1)}" stroke="var(--border)" stroke-width="1"/>`;
     svg += `<text x="${L - 8}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="var(--muted)" font-size="11">${esc(fmtCompact(max * i / 4))}</text>`;
   }
-  const labelStep = Math.max(1, Math.ceil(data.length / 12));
+  const labelCapacity = Math.max(4, Math.floor(plotW / 100));
+  const labelStep = Math.max(1, Math.ceil(data.length / labelCapacity));
   data.forEach((d, i) => {
     const x = L + i * slot + (slot - barW) / 2;
     let y = T + plotH;
@@ -588,11 +615,12 @@ function renderUsageChart(rows, metric) {
       svg += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1, h).toFixed(1)}" fill="${CHART_COLORS[mi % CHART_COLORS.length]}"><title>${esc(d.date)} · ${esc(m)}：${esc(fmt(v))}${metric === "requests" ? " 次" : " token"}</title></rect>`;
     });
     if (i % labelStep === 0 || i === data.length - 1) {
-      svg += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 22}" text-anchor="middle" fill="var(--muted)" font-size="11">${esc(d.date.slice(5))}</text>`;
+      const label = usageChartGranularity === "hour" ? d.date.slice(5, 16) : d.date.slice(5);
+      svg += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 22}" text-anchor="middle" fill="var(--muted)" font-size="11">${esc(label)}</text>`;
     }
   });
   svg += "</svg>";
-  el.innerHTML = svg + (truncated ? '<div class="hint">仅显示最近 30 天；切换「近 1 年」时图表按最近 30 天展示。</div>' : "");
+  el.innerHTML = svg;
   legend.innerHTML = models.map((m, mi) =>
     `<span class="legend-item"><i style="background:${CHART_COLORS[mi % CHART_COLORS.length]}"></i>${esc(m)}</span>`).join("");
 }
@@ -642,18 +670,21 @@ async function loadStats(silent = false) {
   if (statsLoading) return;
   statsLoading = true;
   const days = $("stats-days").value;
+  const chartDays = $("chart-days").value;
+  const granularity = $("chart-granularity").value === "hour" ? "hour" : "day";
   try {
-    const [s, rows, logs, cfg, byDay, statuses] = await Promise.all([
+    const [s, rows, logs, cfg, usageRows, statuses] = await Promise.all([
       api("/api/stats/summary?days=" + days),
       api("/api/stats/by-channel?days=" + days),
       api("/api/stats/logs?page=" + logsPage + "&page_size=" + logsPageSize),
       api("/api/settings"),
-      api("/api/stats/by-day?days=" + days),
+      api("/api/stats/by-time?days=" + chartDays + "&granularity=" + granularity),
       api("/api/channels/status"),
     ]);
     if (document.activeElement !== $("log-retention")) $("log-retention").value = cfg.log_retention_days;
     logsPage = logs.page || 1;
-    lastByDay = byDay || [];
+    lastUsageRows = usageRows || [];
+    usageChartGranularity = granularity;
     $("stats-last").textContent = "更新于 " + new Date().toLocaleTimeString("zh-CN", { hour12: false });
     $("summary-cards").innerHTML = [
       ["总请求数", fmtCompact(s.total_requests)],
@@ -707,7 +738,7 @@ async function loadStats(silent = false) {
           <td><div class="bar-wrap"><div class="bar-bg"><div class="bar-fill" style="width:${pct.toFixed(1)}%"></div></div><span class="bar-pct">${pct.toFixed(1)}%</span></div></td>
         </tr>`;
       }).join("")}</tbody></table>` : '<div class="hint">暂无通道。</div>';
-    renderUsageChart(lastByDay, usageChartMetric);
+    renderUsageChart(lastUsageRows, usageChartMetric);
 
     const items = logs.items || [];
     $("recent-logs").innerHTML = items.length ? `

@@ -50,7 +50,9 @@ pub fn select_available<'a>(
     let mut list: Vec<&crate::config::Channel> = channels
         .iter()
         .filter(|c| c.enabled && c.virtual_model == virtual_model)
-        .filter(|c| c.allowed_windows.is_empty() || c.allowed_windows.iter().any(|w| w.matches(now)))
+        .filter(|c| {
+            c.allowed_windows.is_empty() || c.allowed_windows.iter().any(|w| w.matches(now))
+        })
         .collect();
     list.sort_by(|a, b| a.priority.cmp(&b.priority).then_with(|| a.id.cmp(&b.id)));
     list
@@ -67,7 +69,11 @@ mod tests {
 
     #[test]
     fn normal_window() {
-        let w = TimeWindow { start: "09:00".into(), end: "18:00".into(), days: vec![] };
+        let w = TimeWindow {
+            start: "09:00".into(),
+            end: "18:00".into(),
+            days: vec![],
+        };
         assert!(w.is_valid());
         assert!(w.matches(&at(2026, 12, 30, 9, 0)));
         assert!(w.matches(&at(2026, 12, 30, 17, 59)));
@@ -77,7 +83,11 @@ mod tests {
 
     #[test]
     fn overnight_window() {
-        let w = TimeWindow { start: "22:00".into(), end: "02:00".into(), days: vec![] };
+        let w = TimeWindow {
+            start: "22:00".into(),
+            end: "02:00".into(),
+            days: vec![],
+        };
         assert!(w.matches(&at(2026, 12, 30, 23, 30)));
         assert!(w.matches(&at(2026, 12, 31, 1, 30)));
         assert!(!w.matches(&at(2026, 12, 31, 2, 0)));
@@ -87,7 +97,11 @@ mod tests {
     #[test]
     fn weekday_filter() {
         // 2026-12-30 是周三 = 3
-        let w = TimeWindow { start: "00:00".into(), end: "23:59".into(), days: vec![3] };
+        let w = TimeWindow {
+            start: "00:00".into(),
+            end: "23:59".into(),
+            days: vec![3],
+        };
         assert!(w.matches(&at(2026, 12, 30, 10, 0)));
         assert!(!w.matches(&at(2026, 12, 31, 10, 0)));
     }

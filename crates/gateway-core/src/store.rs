@@ -54,13 +54,18 @@ impl Store {
         }
         let conn = Connection::open(path).context("open sqlite database")?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")?;
-        let store = Self { conn: Mutex::new(conn) };
+        let store = Self {
+            conn: Mutex::new(conn),
+        };
         store.init_schema()?;
         Ok(store)
     }
 
     pub fn with_conn<R>(&self, f: impl FnOnce(&Connection) -> Result<R>) -> Result<R> {
-        let guard = self.conn.lock().map_err(|_| anyhow::anyhow!("sqlite mutex poisoned"))?;
+        let guard = self
+            .conn
+            .lock()
+            .map_err(|_| anyhow::anyhow!("sqlite mutex poisoned"))?;
         f(&guard)
     }
 
@@ -177,8 +182,12 @@ impl Store {
 
     pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
         self.with_conn(|c| {
-            Ok(c.query_row("SELECT value FROM settings WHERE key=?1", params![key], |r| r.get(0))
-                .optional()?)
+            Ok(c.query_row(
+                "SELECT value FROM settings WHERE key=?1",
+                params![key],
+                |r| r.get(0),
+            )
+            .optional()?)
         })
     }
 
@@ -220,12 +229,19 @@ impl Store {
     pub fn ensure_setting(&self, key: &str, default: &str) -> Result<String> {
         self.with_conn(|c| {
             let existing: Option<String> = c
-                .query_row("SELECT value FROM settings WHERE key=?1", params![key], |r| r.get(0))
+                .query_row(
+                    "SELECT value FROM settings WHERE key=?1",
+                    params![key],
+                    |r| r.get(0),
+                )
                 .optional()?;
             if let Some(v) = existing {
                 return Ok(v);
             }
-            c.execute("INSERT INTO settings(key, value) VALUES(?1, ?2)", params![key, default])?;
+            c.execute(
+                "INSERT INTO settings(key, value) VALUES(?1, ?2)",
+                params![key, default],
+            )?;
             Ok(default.to_string())
         })
     }
@@ -234,17 +250,23 @@ impl Store {
 
     pub fn list_channels(&self) -> Result<Vec<Channel>> {
         self.with_conn(|c| {
-            let mut stmt = c.prepare("SELECT * FROM channels ORDER BY virtual_model, priority, id")?;
+            let mut stmt =
+                c.prepare("SELECT * FROM channels ORDER BY virtual_model, priority, id")?;
             let rows = stmt.query_map([], channel_from_row)?;
-            rows.collect::<std::result::Result<Vec<_>, _>>().map_err(Into::into)
+            rows.collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(Into::into)
         })
     }
 
     pub fn get_channel(&self, id: &str) -> Result<Option<Channel>> {
         self.with_conn(|c| {
-            c.query_row("SELECT * FROM channels WHERE id=?1", params![id], channel_from_row)
-                .optional()
-                .map_err(Into::into)
+            c.query_row(
+                "SELECT * FROM channels WHERE id=?1",
+                params![id],
+                channel_from_row,
+            )
+            .optional()
+            .map_err(Into::into)
         })
     }
 
@@ -324,9 +346,15 @@ impl Store {
     pub fn rename_key(&self, id: &str, name: &str) -> Result<()> {
         let name = name.trim();
         anyhow::ensure!(!name.is_empty(), "key name cannot be empty");
-        anyhow::ensure!(name.chars().count() <= 64, "key name too long (max 64 chars)");
+        anyhow::ensure!(
+            name.chars().count() <= 64,
+            "key name too long (max 64 chars)"
+        );
         self.with_conn(|c| {
-            let n = c.execute("UPDATE local_keys SET name=?2 WHERE id=?1", params![id, name])?;
+            let n = c.execute(
+                "UPDATE local_keys SET name=?2 WHERE id=?1",
+                params![id, name],
+            )?;
             anyhow::ensure!(n == 1, "local key not found: {}", id);
             c.execute(
                 "UPDATE usage_logs SET local_key_name=?2 WHERE local_key_id=?1",
@@ -391,10 +419,24 @@ impl Store {
                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18)
                 "#,
                 params![
-                    ts, u.kind, u.local_key_id, u.local_key_name, u.virtual_model,
-                    u.channel_id, u.channel_name, u.upstream_model, u.protocol,
-                    u.in_tokens, u.out_tokens, u.cache_read_tokens, u.cache_write_tokens,
-                    u.latency_ms, u.status, u.error, u.request_body, u.response_body
+                    ts,
+                    u.kind,
+                    u.local_key_id,
+                    u.local_key_name,
+                    u.virtual_model,
+                    u.channel_id,
+                    u.channel_name,
+                    u.upstream_model,
+                    u.protocol,
+                    u.in_tokens,
+                    u.out_tokens,
+                    u.cache_read_tokens,
+                    u.cache_write_tokens,
+                    u.latency_ms,
+                    u.status,
+                    u.error,
+                    u.request_body,
+                    u.response_body
                 ],
             )?;
             Ok(())
@@ -418,17 +460,30 @@ fn channel_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Channel> {
         id: r.get("id")?,
         name: r.get("name")?,
         virtual_model: r.get("virtual_model")?,
-        protocol: if protocol == "anthropic" { Protocol::Anthropic } else { Protocol::OpenAi },
+        protocol: if protocol == "anthropic" {
+            Protocol::Anthropic
+        } else {
+            Protocol::OpenAi
+        },
         base_url: r.get("base_url")?,
         api_key: r.get("api_key")?,
-        auth_mode: if auth_mode.as_deref() == Some("token") { AuthMode::Token } else { AuthMode::ApiKey },
+        auth_mode: if auth_mode.as_deref() == Some("token") {
+            AuthMode::Token
+        } else {
+            AuthMode::ApiKey
+        },
         upstream_model: r.get("upstream_model")?,
         timeout_secs: r.get::<_, i64>("timeout_secs")? as u64,
         headers: serde_json::from_str(&headers_json).unwrap_or_default(),
         priority: r.get("priority")?,
         allowed_windows: serde_json::from_str(&windows_json).unwrap_or_default(),
         enabled: r.get::<_, i64>("enabled")? != 0,
-        disable_thinking: r.get::<_, Option<i64>>("disable_thinking").ok().flatten().unwrap_or(0) != 0,
+        disable_thinking: r
+            .get::<_, Option<i64>>("disable_thinking")
+            .ok()
+            .flatten()
+            .unwrap_or(0)
+            != 0,
     })
 }
 

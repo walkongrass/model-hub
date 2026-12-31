@@ -1,6 +1,6 @@
 use crate::config::{endpoint_url, Channel, Protocol, TimeWindow};
 use crate::protocol::{
-    detect_client_protocol, extract_usage, merge_usage, convert_request, convert_response,
+    convert_request, convert_response, detect_client_protocol, extract_usage, merge_usage,
     ClientProtocol, SseTranslator, Usage,
 };
 use crate::stats;
@@ -44,7 +44,11 @@ impl GatewayState {
             None => store.admin_token()?,
         };
         let client = build_client(600)?;
-        Ok(Self { store, admin_token, client })
+        Ok(Self {
+            store,
+            admin_token,
+            client,
+        })
     }
 }
 
@@ -62,20 +66,33 @@ pub fn build_router(state: GatewayState) -> Router {
         .route("/models", get(virtual_models_handler))
         // 管理接口
         .route("/api/status", get(status_handler))
-        .route("/api/channels", get(list_channels_handler).post(save_channel_handler))
+        .route(
+            "/api/channels",
+            get(list_channels_handler).post(save_channel_handler),
+        )
         .route("/api/channels/status", get(channels_status_handler))
         .route("/api/channels/test", post(test_channel_handler))
         .route("/api/channels/models/probe", post(probe_models_handler))
-        .route("/api/channels/{id}", put(update_channel_handler).delete(delete_channel_handler))
+        .route(
+            "/api/channels/{id}",
+            put(update_channel_handler).delete(delete_channel_handler),
+        )
         .route("/api/channels/{id}/models", get(channel_models_handler))
         .route("/api/keys", get(list_keys_handler).post(create_key_handler))
-        .route("/api/keys/{id}", put(reveal_key_handler).delete(delete_key_handler))
+        .route(
+            "/api/keys/{id}",
+            put(reveal_key_handler).delete(delete_key_handler),
+        )
         .route("/api/stats/summary", get(stats_summary_handler))
         .route("/api/stats/by-channel", get(stats_by_channel_handler))
         .route("/api/stats/by-day", get(stats_by_day_handler))
+        .route("/api/stats/by-time", get(stats_by_time_handler))
         .route("/api/stats/logs", get(stats_logs_handler))
         .route("/api/stats/logs/{id}", get(stats_log_detail_handler))
-        .route("/api/settings", get(get_settings_handler).put(put_settings_handler))
+        .route(
+            "/api/settings",
+            get(get_settings_handler).put(put_settings_handler),
+        )
         .route("/api/logs/cleanup", post(cleanup_logs_handler))
         .with_state(state)
         .layer(from_fn(cors_middleware))
@@ -133,16 +150,23 @@ fn apply_cors(resp: &mut Response, origin: Option<&str>) {
             "authorization, content-type, x-admin-token, x-api-key, anthropic-version, accept",
         ),
     );
-    h.insert(header::ACCESS_CONTROL_MAX_AGE, HeaderValue::from_static("86400"));
+    h.insert(
+        header::ACCESS_CONTROL_MAX_AGE,
+        HeaderValue::from_static("86400"),
+    );
     h.insert(header::VARY, HeaderValue::from_static("Origin"));
 }
 
 fn err_response(status: StatusCode, message: impl Into<String>) -> Response {
     let msg = message.into();
-    (status, Json(json!({
-        "type": "error",
-        "error": {"type": "api_error", "message": msg}
-    }))).into_response()
+    (
+        status,
+        Json(json!({
+            "type": "error",
+            "error": {"type": "api_error", "message": msg}
+        })),
+    )
+        .into_response()
 }
 
 fn header_token(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -154,16 +178,18 @@ fn header_token(headers: &HeaderMap, name: &str) -> Option<String> {
 }
 
 fn client_key(headers: &HeaderMap) -> Option<String> {
-    header_token(headers, "x-api-key")
-        .or_else(|| header_token(headers, "authorization"))
+    header_token(headers, "x-api-key").or_else(|| header_token(headers, "authorization"))
 }
 
 fn check_admin(state: &GatewayState, headers: &HeaderMap) -> Result<(), Response> {
-    let token = header_token(headers, "authorization")
-        .or_else(|| header_token(headers, "x-admin-token"));
+    let token =
+        header_token(headers, "authorization").or_else(|| header_token(headers, "x-admin-token"));
     match token {
         Some(t) if t == state.admin_token => Ok(()),
-        _ => Err(err_response(StatusCode::UNAUTHORIZED, "invalid admin token")),
+        _ => Err(err_response(
+            StatusCode::UNAUTHORIZED,
+            "invalid admin token",
+        )),
     }
 }
 
@@ -230,7 +256,10 @@ async fn proxy_handler(
         return err_response(StatusCode::UNAUTHORIZED, "missing local API key");
     };
     if raw_key == state.admin_token {
-        return err_response(StatusCode::UNAUTHORIZED, "admin token cannot be used for model calls");
+        return err_response(
+            StatusCode::UNAUTHORIZED,
+            "admin token cannot be used for model calls",
+        );
     }
     let key_info = match state.store.verify_key(&raw_key) {
         Ok(Some(k)) => k,
@@ -238,7 +267,11 @@ async fn proxy_handler(
         Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
 
-    let virtual_model = body.get("model").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let virtual_model = body
+        .get("model")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
     if virtual_model.is_empty() {
         return err_response(StatusCode::BAD_REQUEST, "missing model in request body");
     }
@@ -254,29 +287,44 @@ async fn proxy_handler(
             local_key_id: Some(key_info.id.clone()),
             local_key_name: Some(key_info.name.clone()),
             virtual_model: virtual_model.clone(),
-            channel_id: None, channel_name: None, upstream_model: None, protocol: None,
-            in_tokens: 0, out_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0,
-            latency_ms: elapsed_ms(&started), status: 429,
+            channel_id: None,
+            channel_name: None,
+            upstream_model: None,
+            protocol: None,
+            in_tokens: 0,
+            out_tokens: 0,
+            cache_read_tokens: 0,
+            cache_write_tokens: 0,
+            latency_ms: elapsed_ms(&started),
+            status: 429,
             error: Some("no channel available in current time window".into()),
             request_body: Some(json_text(&body)),
             response_body: Some(text_body(&format!(
-                "no available channel for '{}' in current time window or no channel configured", virtual_model
+                "no available channel for '{}' in current time window or no channel configured",
+                virtual_model
             ))),
         });
         return err_response(
             StatusCode::TOO_MANY_REQUESTS,
-            format!("no available channel for '{}' in current time window or no channel configured", virtual_model),
+            format!(
+                "no available channel for '{}' in current time window or no channel configured",
+                virtual_model
+            ),
         );
     }
 
-    let stream = body.get("stream").and_then(|v| v.as_bool()).unwrap_or(false);
+    let stream = body
+        .get("stream")
+        .and_then(|v| v.as_bool())
+        .unwrap_or(false);
     let request_body_text = json_text(&body);
     // 候选通道按优先级升序依次尝试：某个上游网络错误 / 非 2xx / 返回非法 JSON 时自动回退到下一条
     let candidates: Vec<Channel> = available.into_iter().cloned().collect();
     let mut last_err: Option<String> = None;
 
     for ch in &candidates {
-        let mut upstream_body = convert_request(&body, client_proto, ch.protocol, &ch.upstream_model);
+        let mut upstream_body =
+            convert_request(&body, client_proto, ch.protocol, &ch.upstream_model);
         // 通道勾选「关闭思考」时，Anthropic 上游强制 thinking: disabled，显著缩短首字延迟
         if ch.protocol == Protocol::Anthropic && ch.disable_thinking {
             crate::protocol::force_disable_thinking(&mut upstream_body);
@@ -288,10 +336,14 @@ async fn proxy_handler(
                 tracing::debug!("stripped {} thinking block(s) for channel {}", n, ch.id);
             }
         }
-        let url = endpoint_url(ch.protocol, &ch.base_url, match ch.protocol {
-            Protocol::OpenAi => "/chat/completions",
-            Protocol::Anthropic => "/messages",
-        });
+        let url = endpoint_url(
+            ch.protocol,
+            &ch.base_url,
+            match ch.protocol {
+                Protocol::OpenAi => "/chat/completions",
+                Protocol::Anthropic => "/messages",
+            },
+        );
         let req = apply_auth(state.client.post(&url), ch).json(&upstream_body);
 
         let resp = match req.send().await {
@@ -304,10 +356,17 @@ async fn proxy_handler(
                     local_key_id: Some(key_info.id.clone()),
                     local_key_name: Some(key_info.name.clone()),
                     virtual_model: virtual_model.clone(),
-                    channel_id: Some(ch.id.clone()), channel_name: Some(ch.name.clone()),
-                    upstream_model: Some(ch.upstream_model.clone()), protocol: Some(ch.protocol.as_str().into()),
-                    in_tokens: 0, out_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0,
-                    latency_ms: elapsed_ms(&started), status: status as i32, error: Some(msg.clone()),
+                    channel_id: Some(ch.id.clone()),
+                    channel_name: Some(ch.name.clone()),
+                    upstream_model: Some(ch.upstream_model.clone()),
+                    protocol: Some(ch.protocol.as_str().into()),
+                    in_tokens: 0,
+                    out_tokens: 0,
+                    cache_read_tokens: 0,
+                    cache_write_tokens: 0,
+                    latency_ms: elapsed_ms(&started),
+                    status: status as i32,
+                    error: Some(msg.clone()),
                     request_body: Some(request_body_text.clone()),
                     response_body: Some(text_body(&msg)),
                 });
@@ -326,10 +385,17 @@ async fn proxy_handler(
                 local_key_id: Some(key_info.id.clone()),
                 local_key_name: Some(key_info.name.clone()),
                 virtual_model: virtual_model.clone(),
-                channel_id: Some(ch.id.clone()), channel_name: Some(ch.name.clone()),
-                upstream_model: Some(ch.upstream_model.clone()), protocol: Some(ch.protocol.as_str().into()),
-                in_tokens: 0, out_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0,
-                latency_ms: elapsed_ms(&started), status: status.as_u16() as i32, error: Some(err.clone()),
+                channel_id: Some(ch.id.clone()),
+                channel_name: Some(ch.name.clone()),
+                upstream_model: Some(ch.upstream_model.clone()),
+                protocol: Some(ch.protocol.as_str().into()),
+                in_tokens: 0,
+                out_tokens: 0,
+                cache_read_tokens: 0,
+                cache_write_tokens: 0,
+                latency_ms: elapsed_ms(&started),
+                status: status.as_u16() as i32,
+                error: Some(err.clone()),
                 request_body: Some(request_body_text.clone()),
                 response_body: Some(text_body(&text)),
             });
@@ -340,7 +406,14 @@ async fn proxy_handler(
         if stream {
             let should_translate_stream = client_proto != client_protocol_of(ch.protocol);
             return stream_response(
-                state, ch, resp, client_proto, &virtual_model, &key_info, started, should_translate_stream,
+                state,
+                ch,
+                resp,
+                client_proto,
+                &virtual_model,
+                &key_info,
+                started,
+                should_translate_stream,
                 request_body_text,
             );
         }
@@ -354,10 +427,17 @@ async fn proxy_handler(
                     local_key_id: Some(key_info.id.clone()),
                     local_key_name: Some(key_info.name.clone()),
                     virtual_model: virtual_model.clone(),
-                    channel_id: Some(ch.id.clone()), channel_name: Some(ch.name.clone()),
-                    upstream_model: Some(ch.upstream_model.clone()), protocol: Some(ch.protocol.as_str().into()),
-                    in_tokens: 0, out_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0,
-                    latency_ms: elapsed_ms(&started), status: 502, error: Some(msg.clone()),
+                    channel_id: Some(ch.id.clone()),
+                    channel_name: Some(ch.name.clone()),
+                    upstream_model: Some(ch.upstream_model.clone()),
+                    protocol: Some(ch.protocol.as_str().into()),
+                    in_tokens: 0,
+                    out_tokens: 0,
+                    cache_read_tokens: 0,
+                    cache_write_tokens: 0,
+                    latency_ms: elapsed_ms(&started),
+                    status: 502,
+                    error: Some(msg.clone()),
                     request_body: Some(request_body_text.clone()),
                     response_body: Some(text_body(&msg)),
                 });
@@ -376,11 +456,17 @@ async fn proxy_handler(
             local_key_id: Some(key_info.id.clone()),
             local_key_name: Some(key_info.name.clone()),
             virtual_model: virtual_model.clone(),
-            channel_id: Some(ch.id.clone()), channel_name: Some(ch.name.clone()),
-            upstream_model: Some(ch.upstream_model.clone()), protocol: Some(ch.protocol.as_str().into()),
-            in_tokens: u.in_tokens, out_tokens: u.out_tokens,
-            cache_read_tokens: u.cache_read, cache_write_tokens: u.cache_write,
-            latency_ms: elapsed_ms(&started), status: 200, error: None,
+            channel_id: Some(ch.id.clone()),
+            channel_name: Some(ch.name.clone()),
+            upstream_model: Some(ch.upstream_model.clone()),
+            protocol: Some(ch.protocol.as_str().into()),
+            in_tokens: u.in_tokens,
+            out_tokens: u.out_tokens,
+            cache_read_tokens: u.cache_read,
+            cache_write_tokens: u.cache_write,
+            latency_ms: elapsed_ms(&started),
+            status: 200,
+            error: None,
             request_body: Some(request_body_text.clone()),
             response_body: Some(json_text(&out)),
         });
@@ -388,7 +474,11 @@ async fn proxy_handler(
     }
 
     let msg = match last_err {
-        Some(e) if candidates.len() > 1 => format!("all {} candidate channels failed; last error: {}", candidates.len(), e),
+        Some(e) if candidates.len() > 1 => format!(
+            "all {} candidate channels failed; last error: {}",
+            candidates.len(),
+            e
+        ),
         Some(e) => e,
         None => "no candidate channel available".to_string(),
     };
@@ -406,17 +496,26 @@ fn is_official_anthropic(base_url: &str) -> bool {
 
 /// 同协议透传流式响应时，把每个 data 事件里的 model 字段改写为虚拟模型名；解析失败或没有 model 字段时原样返回。
 fn rewrite_sse_model(raw: &[u8], model: &str) -> Vec<u8> {
-    let Ok(text) = std::str::from_utf8(raw) else { return raw.to_vec() };
+    let Ok(text) = std::str::from_utf8(raw) else {
+        return raw.to_vec();
+    };
     let trimmed = text.trim_end_matches(['\r', '\n']);
-    let Some(data) = trimmed.strip_prefix("data:") else { return raw.to_vec() };
-    let Ok(mut v) = serde_json::from_str::<Value>(data.trim()) else { return raw.to_vec() };
+    let Some(data) = trimmed.strip_prefix("data:") else {
+        return raw.to_vec();
+    };
+    let Ok(mut v) = serde_json::from_str::<Value>(data.trim()) else {
+        return raw.to_vec();
+    };
     let mut changed = false;
     if v.get("model").map(|m| m.is_string()).unwrap_or(false) {
         v["model"] = json!(model);
         changed = true;
     }
     // Anthropic 的 message_start 事件把 model 放在 message.model 里
-    if v.pointer("/message/model").map(|m| m.is_string()).unwrap_or(false) {
+    if v.pointer("/message/model")
+        .map(|m| m.is_string())
+        .unwrap_or(false)
+    {
         v["message"]["model"] = json!(model);
         changed = true;
     }
@@ -485,7 +584,9 @@ fn stream_response(
             buf.extend_from_slice(&chunk);
             while let Some(pos) = buf.iter().position(|&b| b == b'\n') {
                 let line: Vec<u8> = buf.drain(..=pos).collect();
-                let text = String::from_utf8_lossy(&line).trim_end_matches(['\r', '\n']).to_string();
+                let text = String::from_utf8_lossy(&line)
+                    .trim_end_matches(['\r', '\n'])
+                    .to_string();
                 if !text.starts_with("data:") {
                     if !translate {
                         emit!(Bytes::from(line));
@@ -541,23 +642,31 @@ fn stream_response(
     });
 
     let stream = futures_util::stream::unfold(rx, |mut rx| async move {
-        rx.recv().await.map(|b| (Ok::<Bytes, std::io::Error>(b), rx))
+        rx.recv()
+            .await
+            .map(|b| (Ok::<Bytes, std::io::Error>(b), rx))
     });
     (
         StatusCode::OK,
-        [(header::CONTENT_TYPE, "text/event-stream; charset=utf-8"),
-         (header::CACHE_CONTROL, "no-cache"),
-         (header::CONNECTION, "keep-alive")],
+        [
+            (header::CONTENT_TYPE, "text/event-stream; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-cache"),
+            (header::CONNECTION, "keep-alive"),
+        ],
         Body::from_stream(stream),
-    ).into_response()
+    )
+        .into_response()
 }
 
 fn usage_from_sse_data(data: &str, protocol: Protocol) -> Usage {
-    let Ok(v) = serde_json::from_str::<Value>(data) else { return Usage::default() };
+    let Ok(v) = serde_json::from_str::<Value>(data) else {
+        return Usage::default();
+    };
     match protocol {
         Protocol::Anthropic => {
             if v.get("type").and_then(|x| x.as_str()) == Some("message_start") {
-                let wrapped = json!({"usage": v.pointer("/message/usage").cloned().unwrap_or(Value::Null)});
+                let wrapped =
+                    json!({"usage": v.pointer("/message/usage").cloned().unwrap_or(Value::Null)});
                 extract_usage(&wrapped, protocol)
             } else {
                 extract_usage(&v, protocol)
@@ -573,10 +682,7 @@ fn elapsed_ms(started: &std::time::Instant) -> i64 {
 
 // -------------------- 管理接口 --------------------
 
-async fn virtual_models_handler(
-    State(state): State<GatewayState>,
-    headers: HeaderMap,
-) -> Response {
+async fn virtual_models_handler(State(state): State<GatewayState>, headers: HeaderMap) -> Response {
     let Some(raw) = client_key(&headers) else {
         return err_response(StatusCode::UNAUTHORIZED, "missing local API key");
     };
@@ -590,43 +696,73 @@ async fn virtual_models_handler(
         Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
     let mut models: Vec<String> = channels
-        .into_iter().filter(|c| c.enabled).map(|c| c.virtual_model).collect();
+        .into_iter()
+        .filter(|c| c.enabled)
+        .map(|c| c.virtual_model)
+        .collect();
     models.sort();
     models.dedup();
     Json(json!({
         "object": "list",
         "data": models.iter().map(|m| json!({"id": m, "object": "model"})).collect::<Vec<_>>()
-    })).into_response()
+    }))
+    .into_response()
 }
 
 async fn status_handler(State(state): State<GatewayState>, headers: HeaderMap) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     Json(json!({
         "status": "ok",
         "time": Local::now().to_rfc3339(),
         "version": env!("CARGO_PKG_VERSION")
-    })).into_response()
+    }))
+    .into_response()
 }
 
 async fn list_channels_handler(State(state): State<GatewayState>, headers: HeaderMap) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     match state.store.list_channels() {
         Ok(v) => Json(v).into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
 
-async fn save_channel_handler(State(state): State<GatewayState>, headers: HeaderMap, Json(mut ch): Json<Channel>) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+async fn save_channel_handler(
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Json(mut ch): Json<Channel>,
+) -> Response {
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     if ch.id.trim().is_empty() {
         ch.id = format!("ch-{}", &hex::encode(rand_bytes(6)));
     }
-    if ch.name.trim().is_empty() { ch.name = ch.id.clone(); }
-    if ch.virtual_model.trim().is_empty() || ch.base_url.trim().is_empty() || ch.upstream_model.trim().is_empty() {
-        return err_response(StatusCode::BAD_REQUEST, "virtual_model, base_url and upstream_model are required");
+    if ch.name.trim().is_empty() {
+        ch.name = ch.id.clone();
     }
-    if ch.allowed_windows.iter().any(|w: &TimeWindow| !w.is_valid()) {
-        return err_response(StatusCode::BAD_REQUEST, "invalid time window (expected HH:MM)");
+    if ch.virtual_model.trim().is_empty()
+        || ch.base_url.trim().is_empty()
+        || ch.upstream_model.trim().is_empty()
+    {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            "virtual_model, base_url and upstream_model are required",
+        );
+    }
+    if ch
+        .allowed_windows
+        .iter()
+        .any(|w: &TimeWindow| !w.is_valid())
+    {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            "invalid time window (expected HH:MM)",
+        );
     }
     match state.store.upsert_channel(&ch) {
         Ok(()) => (StatusCode::CREATED, Json(ch)).into_response(),
@@ -635,13 +771,24 @@ async fn save_channel_handler(State(state): State<GatewayState>, headers: Header
 }
 
 async fn update_channel_handler(
-    State(state): State<GatewayState>, headers: HeaderMap,
-    Path(id): Path<String>, Json(mut ch): Json<Channel>,
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+    Json(mut ch): Json<Channel>,
 ) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     ch.id = id;
-    if ch.allowed_windows.iter().any(|w: &TimeWindow| !w.is_valid()) {
-        return err_response(StatusCode::BAD_REQUEST, "invalid time window (expected HH:MM)");
+    if ch
+        .allowed_windows
+        .iter()
+        .any(|w: &TimeWindow| !w.is_valid())
+    {
+        return err_response(
+            StatusCode::BAD_REQUEST,
+            "invalid time window (expected HH:MM)",
+        );
     }
     match state.store.upsert_channel(&ch) {
         Ok(()) => Json(ch).into_response(),
@@ -649,31 +796,59 @@ async fn update_channel_handler(
     }
 }
 
-async fn delete_channel_handler(State(state): State<GatewayState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+async fn delete_channel_handler(
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     match state.store.delete_channel(&id) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
 
-async fn test_channel_handler(State(state): State<GatewayState>, headers: HeaderMap, Json(ch): Json<Channel>) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+async fn test_channel_handler(
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Json(ch): Json<Channel>,
+) -> Response {
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     let result = test_channel(&ch).await;
-    let status = if result.ok { StatusCode::OK } else { StatusCode::BAD_GATEWAY };
+    let status = if result.ok {
+        StatusCode::OK
+    } else {
+        StatusCode::BAD_GATEWAY
+    };
     (status, Json(result)).into_response()
 }
 
-async fn probe_models_handler(State(state): State<GatewayState>, headers: HeaderMap, Json(ch): Json<Channel>) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+async fn probe_models_handler(
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Json(ch): Json<Channel>,
+) -> Response {
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     match fetch_models(&ch).await {
         Ok(models) => Json(json!({"models": models})).into_response(),
         Err(e) => err_response(StatusCode::BAD_GATEWAY, e.to_string()),
     }
 }
 
-async fn channel_models_handler(State(state): State<GatewayState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+async fn channel_models_handler(
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     match state.store.get_channel(&id) {
         Ok(Some(ch)) => match fetch_models(&ch).await {
             Ok(models) => Json(json!({"models": models})).into_response(),
@@ -685,7 +860,9 @@ async fn channel_models_handler(State(state): State<GatewayState>, headers: Head
 }
 
 async fn list_keys_handler(State(state): State<GatewayState>, headers: HeaderMap) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     match state.store.list_keys() {
         Ok(v) => Json(v).into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -693,13 +870,24 @@ async fn list_keys_handler(State(state): State<GatewayState>, headers: HeaderMap
 }
 
 async fn create_key_handler(
-    State(state): State<GatewayState>, headers: HeaderMap, Json(body): Json<HashMap<String, String>>,
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Json(body): Json<HashMap<String, String>>,
 ) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
-    let name = body.get("name").cloned().unwrap_or_else(|| "default".to_string());
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
+    let name = body
+        .get("name")
+        .cloned()
+        .unwrap_or_else(|| "default".to_string());
     // 允许重复名称：Key 以 id 唯一标识，同名 Key 可创建多个以便不同客户端分别使用
     match state.store.create_key(&name) {
-        Ok((id, key)) => (StatusCode::CREATED, Json(json!({"id": id, "name": name, "key": key}))).into_response(),
+        Ok((id, key)) => (
+            StatusCode::CREATED,
+            Json(json!({"id": id, "name": name, "key": key})),
+        )
+            .into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
@@ -707,12 +895,22 @@ async fn create_key_handler(
 /// 为旧版 Key 补录明文（例如从客户端配置里复制回来），保存后即可在界面查看。
 /// PUT /api/keys/{id}：支持改名（name）与补录明文（key），可单独或同时提交。
 async fn reveal_key_handler(
-    State(state): State<GatewayState>, headers: HeaderMap, Path(id): Path<String>,
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
     Json(body): Json<HashMap<String, String>>,
 ) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
-    let name = body.get("name").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
-    let plain = body.get("key").map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
+    let name = body
+        .get("name")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+    let plain = body
+        .get("key")
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
     if name.is_none() && plain.is_none() {
         return err_response(StatusCode::BAD_REQUEST, "missing name or key");
     }
@@ -735,8 +933,14 @@ async fn reveal_key_handler(
     }
 }
 
-async fn delete_key_handler(State(state): State<GatewayState>, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+async fn delete_key_handler(
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     match state.store.delete_key(&id) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -744,11 +948,17 @@ async fn delete_key_handler(State(state): State<GatewayState>, headers: HeaderMa
 }
 
 async fn stats_summary_handler(
-    State(state): State<GatewayState>, headers: HeaderMap,
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
 ) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
-    let days = q.get("days").and_then(|v| v.parse::<i64>().ok()).unwrap_or(30);
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
+    let days = q
+        .get("days")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(30);
     match stats::summary(&state.store, days) {
         Ok(v) => Json(v).into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -756,19 +966,30 @@ async fn stats_summary_handler(
 }
 
 async fn stats_by_channel_handler(
-    State(state): State<GatewayState>, headers: HeaderMap,
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
 ) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
-    let days = q.get("days").and_then(|v| v.parse::<i64>().ok()).unwrap_or(30);
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
+    let days = q
+        .get("days")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(30);
     match stats::by_channel(&state.store, days) {
         Ok(v) => Json(v).into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
 
-async fn channels_status_handler(State(state): State<GatewayState>, headers: HeaderMap) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+async fn channels_status_handler(
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     match stats::channels_status(&state.store) {
         Ok(v) => Json(v).into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -776,29 +997,60 @@ async fn channels_status_handler(State(state): State<GatewayState>, headers: Hea
 }
 
 async fn stats_by_day_handler(
-    State(state): State<GatewayState>, headers: HeaderMap,
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
 ) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
-    let days = q.get("days").and_then(|v| v.parse::<i64>().ok()).unwrap_or(30);
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
+    let days = q
+        .get("days")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(30);
     match stats::by_day(&state.store, days) {
         Ok(v) => Json(v).into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
 
-async fn stats_logs_handler(
-    State(state): State<GatewayState>, headers: HeaderMap,
+async fn stats_by_time_handler(
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
     axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
 ) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
+    let days = q
+        .get("days")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(7);
+    let granularity = q.get("granularity").map(String::as_str).unwrap_or("day");
+    match stats::by_time(&state.store, days, granularity) {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
+    }
+}
+
+async fn stats_logs_handler(
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    axum::extract::Query(q): axum::extract::Query<HashMap<String, String>>,
+) -> Response {
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     // 兼容旧参数 limit（等价于 page=1&page_size=limit），新前端使用 page / page_size
     let page_size = q
         .get("page_size")
         .or_else(|| q.get("limit"))
         .and_then(|v| v.parse::<i64>().ok())
         .unwrap_or(20);
-    let page = q.get("page").and_then(|v| v.parse::<i64>().ok()).unwrap_or(1);
+    let page = q
+        .get("page")
+        .and_then(|v| v.parse::<i64>().ok())
+        .unwrap_or(1);
     match stats::logs_page(&state.store, page, page_size) {
         Ok(v) => Json(v).into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -806,7 +1058,9 @@ async fn stats_logs_handler(
 }
 
 async fn get_settings_handler(State(state): State<GatewayState>, headers: HeaderMap) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     match state.store.log_retention_days() {
         Ok(d) => Json(json!({ "log_retention_days": d })).into_response(),
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
@@ -814,9 +1068,13 @@ async fn get_settings_handler(State(state): State<GatewayState>, headers: Header
 }
 
 async fn put_settings_handler(
-    State(state): State<GatewayState>, headers: HeaderMap, Json(v): Json<Value>,
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
+    Json(v): Json<Value>,
 ) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     let days = match v.get("log_retention_days").and_then(|x| x.as_i64()) {
         Some(d) => d,
         None => return err_response(StatusCode::BAD_REQUEST, "log_retention_days is required"),
@@ -828,22 +1086,29 @@ async fn put_settings_handler(
 }
 
 async fn cleanup_logs_handler(State(state): State<GatewayState>, headers: HeaderMap) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     let days = match state.store.log_retention_days() {
         Ok(d) => d,
         Err(e) => return err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     };
     match state.store.cleanup_old_logs(days) {
-        Ok(deleted) => Json(json!({ "deleted": deleted, "log_retention_days": days })).into_response(),
+        Ok(deleted) => {
+            Json(json!({ "deleted": deleted, "log_retention_days": days })).into_response()
+        }
         Err(e) => err_response(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()),
     }
 }
 
 async fn stats_log_detail_handler(
-    State(state): State<GatewayState>, headers: HeaderMap,
+    State(state): State<GatewayState>,
+    headers: HeaderMap,
     axum::extract::Path(id): axum::extract::Path<i64>,
 ) -> Response {
-    if let Err(e) = check_admin(&state, &headers) { return e; }
+    if let Err(e) = check_admin(&state, &headers) {
+        return e;
+    }
     match stats::log_detail(&state.store, id) {
         Ok(Some(v)) => Json(v).into_response(),
         Ok(None) => err_response(StatusCode::NOT_FOUND, "log not found"),

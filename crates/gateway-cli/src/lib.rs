@@ -66,22 +66,37 @@ enum AuthModeArg {
 enum ChannelAction {
     List,
     Add {
-        #[arg(long)] id: Option<String>,
-        #[arg(long, default_value = "")] name: String,
-        #[arg(long)] virtual_model: String,
-        #[arg(long, value_enum, default_value_t = ProtoArg::Openai)] protocol: ProtoArg,
-        #[arg(long)] base_url: String,
-        #[arg(long, default_value = "")] api_key: String,
-        #[arg(long, value_enum, default_value_t = AuthModeArg::ApiKey)] auth_mode: AuthModeArg,
-        #[arg(long)] upstream_model: String,
-        #[arg(long, default_value_t = 0)] priority: i32,
+        #[arg(long)]
+        id: Option<String>,
+        #[arg(long, default_value = "")]
+        name: String,
+        #[arg(long)]
+        virtual_model: String,
+        #[arg(long, value_enum, default_value_t = ProtoArg::Openai)]
+        protocol: ProtoArg,
+        #[arg(long)]
+        base_url: String,
+        #[arg(long, default_value = "")]
+        api_key: String,
+        #[arg(long, value_enum, default_value_t = AuthModeArg::ApiKey)]
+        auth_mode: AuthModeArg,
+        #[arg(long)]
+        upstream_model: String,
+        #[arg(long, default_value_t = 0)]
+        priority: i32,
         /// 多个时间段用分号分隔，如 "09:00-12:00;14:00-23:00"
-        #[arg(long, default_value = "")] windows: String,
+        #[arg(long, default_value = "")]
+        windows: String,
         /// 关闭上游思考/推理（Anthropic 协议），加快首字响应
-        #[arg(long, default_value_t = false)] disable_thinking: bool,
+        #[arg(long, default_value_t = false)]
+        disable_thinking: bool,
     },
-    Delete { id: String },
-    Test { id: String },
+    Delete {
+        id: String,
+    },
+    Test {
+        id: String,
+    },
 }
 
 fn default_data_dir() -> PathBuf {
@@ -99,8 +114,9 @@ pub fn run() -> Result<()> {
 
 async fn amain() -> Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env()
-            .unwrap_or_else(|_| "info".into()))
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
+        )
         .init();
     let cli = Cli::parse();
     let store = Store::open(&cli.data_dir.join("gateway.db"))?;
@@ -117,7 +133,9 @@ async fn amain() -> Result<()> {
             let listener = tokio::net::TcpListener::bind(&bind).await?;
             println!("Model Hub listening on http://{}", bind);
             println!("Admin token: {}", state.admin_token);
-            println!("Local API key required for /v1/*; create one with: model-hub key add default");
+            println!(
+                "Local API key required for /v1/*; create one with: model-hub key add default"
+            );
             axum::serve(listener, build_router(state)).await?;
         }
         Commands::Key { action } => match action {
@@ -127,7 +145,10 @@ async fn amain() -> Result<()> {
             }
             KeyAction::List => {
                 for k in store.list_keys()? {
-                    println!("{}\t{}\tenabled={}\t{}", k.id, k.name, k.enabled, k.created_at);
+                    println!(
+                        "{}\t{}\tenabled={}\t{}",
+                        k.id, k.name, k.enabled, k.created_at
+                    );
                 }
             }
             KeyAction::Delete { id } => {
@@ -140,14 +161,29 @@ async fn amain() -> Result<()> {
                 for ch in store.list_channels()? {
                     println!(
                         "{}\t{}\t{}\t{}\t{}\t{} -> {}\tpriority={}\twindows={}",
-                        ch.id, ch.name, ch.virtual_model, ch.protocol.as_str(),
-                        ch.auth_mode.as_str(), ch.base_url, ch.upstream_model,
-                        ch.priority, ch.allowed_windows.len()
+                        ch.id,
+                        ch.name,
+                        ch.virtual_model,
+                        ch.protocol.as_str(),
+                        ch.auth_mode.as_str(),
+                        ch.base_url,
+                        ch.upstream_model,
+                        ch.priority,
+                        ch.allowed_windows.len()
                     );
                 }
             }
             ChannelAction::Add {
-                id, name, virtual_model, protocol, base_url, api_key, auth_mode, upstream_model, priority, windows,
+                id,
+                name,
+                virtual_model,
+                protocol,
+                base_url,
+                api_key,
+                auth_mode,
+                upstream_model,
+                priority,
+                windows,
                 disable_thinking,
             } => {
                 let allowed_windows: Vec<TimeWindow> = windows
@@ -156,18 +192,38 @@ async fn amain() -> Result<()> {
                     .filter(|s| !s.is_empty())
                     .map(|s| {
                         let (a, b) = s.split_once('-').unwrap_or((s, s));
-                        TimeWindow { start: a.to_string(), end: b.to_string(), days: vec![] }
+                        TimeWindow {
+                            start: a.to_string(),
+                            end: b.to_string(),
+                            days: vec![],
+                        }
                     })
                     .collect();
                 let ch = Channel {
                     id: id.unwrap_or_else(|| format!("ch-{}", &hex::encode(rand_bytes(6)))),
-                    name: if name.is_empty() { virtual_model.clone() } else { name },
+                    name: if name.is_empty() {
+                        virtual_model.clone()
+                    } else {
+                        name
+                    },
                     virtual_model,
-                    protocol: match protocol { ProtoArg::Openai => Protocol::OpenAi, ProtoArg::Anthropic => Protocol::Anthropic },
-                    base_url, api_key,
-                    auth_mode: match auth_mode { AuthModeArg::ApiKey => AuthMode::ApiKey, AuthModeArg::Token => AuthMode::Token },
-                    upstream_model, timeout_secs: 120,
-                    headers: HashMap::new(), priority, allowed_windows, enabled: true, disable_thinking,
+                    protocol: match protocol {
+                        ProtoArg::Openai => Protocol::OpenAi,
+                        ProtoArg::Anthropic => Protocol::Anthropic,
+                    },
+                    base_url,
+                    api_key,
+                    auth_mode: match auth_mode {
+                        AuthModeArg::ApiKey => AuthMode::ApiKey,
+                        AuthModeArg::Token => AuthMode::Token,
+                    },
+                    upstream_model,
+                    timeout_secs: 120,
+                    headers: HashMap::new(),
+                    priority,
+                    allowed_windows,
+                    enabled: true,
+                    disable_thinking,
                 };
                 store.upsert_channel(&ch)?;
                 println!("saved channel {}", ch.id);
@@ -177,21 +233,35 @@ async fn amain() -> Result<()> {
                 println!("deleted channel {}", id);
             }
             ChannelAction::Test { id } => {
-                let ch = store.get_channel(&id)?.ok_or_else(|| anyhow::anyhow!("channel not found"))?;
+                let ch = store
+                    .get_channel(&id)?
+                    .ok_or_else(|| anyhow::anyhow!("channel not found"))?;
                 let r = test_channel(&ch).await;
                 println!("{}", serde_json::to_string_pretty(&r)?);
             }
         },
         Commands::Stats { days } => {
             let s = stats::summary(&store, days)?;
-            println!("requests={} ok={} failed={} in={} out={} cache_read={}",
-                s.total_requests, s.success_requests, s.failed_requests,
-                s.total_in_tokens, s.total_out_tokens, s.total_cache_read_tokens);
+            println!(
+                "requests={} ok={} failed={} in={} out={} cache_read={}",
+                s.total_requests,
+                s.success_requests,
+                s.failed_requests,
+                s.total_in_tokens,
+                s.total_out_tokens,
+                s.total_cache_read_tokens
+            );
             for row in stats::by_channel(&store, days)? {
-                println!("  [{}] {} -> {} | req={} in={} out={} avg_ms={}",
-                    row.channel_name.unwrap_or_default(), row.virtual_model,
-                    row.upstream_model.unwrap_or_default(), row.requests,
-                    row.in_tokens, row.out_tokens, row.avg_latency_ms);
+                println!(
+                    "  [{}] {} -> {} | req={} in={} out={} avg_ms={}",
+                    row.channel_name.unwrap_or_default(),
+                    row.virtual_model,
+                    row.upstream_model.unwrap_or_default(),
+                    row.requests,
+                    row.in_tokens,
+                    row.out_tokens,
+                    row.avg_latency_ms
+                );
             }
         }
     }

@@ -41,10 +41,7 @@ pub fn auth_headers(ch: &Channel) -> Vec<(&'static str, String)> {
     out
 }
 
-pub fn apply_auth(
-    builder: reqwest::RequestBuilder,
-    ch: &Channel,
-) -> reqwest::RequestBuilder {
+pub fn apply_auth(builder: reqwest::RequestBuilder, ch: &Channel) -> reqwest::RequestBuilder {
     let mut b = builder;
     for (k, v) in auth_headers(ch) {
         b = b.header(k, v);
@@ -58,10 +55,14 @@ pub fn apply_auth(
 /// 用一条最小真实请求测试厂商的连接参数是否可用。
 pub async fn test_channel(ch: &Channel) -> TestResult {
     let started = Instant::now();
-    let url = endpoint_url(ch.protocol, &ch.base_url, match ch.protocol {
-        Protocol::OpenAi => "/chat/completions",
-        Protocol::Anthropic => "/messages",
-    });
+    let url = endpoint_url(
+        ch.protocol,
+        &ch.base_url,
+        match ch.protocol {
+            Protocol::OpenAi => "/chat/completions",
+            Protocol::Anthropic => "/messages",
+        },
+    );
     let body = match ch.protocol {
         Protocol::OpenAi => json!({
             "model": ch.upstream_model,
@@ -80,8 +81,12 @@ pub async fn test_channel(ch: &Channel) -> TestResult {
         Ok(c) => c,
         Err(e) => {
             return TestResult {
-                ok: false, status: 0, latency_ms: elapsed(&started),
-                model: None, error: Some(e.to_string()), models: None,
+                ok: false,
+                status: 0,
+                latency_ms: elapsed(&started),
+                model: None,
+                error: Some(e.to_string()),
+                models: None,
             }
         }
     };
@@ -91,19 +96,41 @@ pub async fn test_channel(ch: &Channel) -> TestResult {
             let status = resp.status().as_u16();
             let latency_ms = elapsed(&started);
             let text = resp.text().await.unwrap_or_default();
-            let parsed: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
-            let model = parsed.get("model").and_then(|v| v.as_str()).map(str::to_string);
+            let parsed: serde_json::Value =
+                serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+            let model = parsed
+                .get("model")
+                .and_then(|v| v.as_str())
+                .map(str::to_string);
             if (200..300).contains(&status) {
-                TestResult { ok: true, status, latency_ms, model, error: None, models: None }
+                TestResult {
+                    ok: true,
+                    status,
+                    latency_ms,
+                    model,
+                    error: None,
+                    models: None,
+                }
             } else {
                 let mut err = format!("HTTP {}: ", status);
                 err.push_str(&text.chars().take(600).collect::<String>());
-                TestResult { ok: false, status, latency_ms, model, error: Some(err), models: None }
+                TestResult {
+                    ok: false,
+                    status,
+                    latency_ms,
+                    model,
+                    error: Some(err),
+                    models: None,
+                }
             }
         }
         Err(e) => TestResult {
-            ok: false, status: 0, latency_ms: elapsed(&started),
-            model: None, error: Some(format!("{}: {}", url, e)), models: None,
+            ok: false,
+            status: 0,
+            latency_ms: elapsed(&started),
+            model: None,
+            error: Some(format!("{}: {}", url, e)),
+            models: None,
         },
     }
 }
@@ -119,10 +146,15 @@ pub async fn fetch_models(ch: &Channel) -> anyhow::Result<Vec<String>> {
         let detail: String = text.chars().take(300).collect();
         anyhow::bail!("上游 {} 返回 HTTP {}：{}", url, status, detail);
     }
-    let val: serde_json::Value = resp.json().await.map_err(|e| {
-        anyhow::anyhow!("上游 {} 返回的不是有效模型列表 JSON：{}", url, e)
-    })?;
-    let items = val.get("data").and_then(|d| d.as_array()).cloned().unwrap_or_default();
+    let val: serde_json::Value = resp
+        .json()
+        .await
+        .map_err(|e| anyhow::anyhow!("上游 {} 返回的不是有效模型列表 JSON：{}", url, e))?;
+    let items = val
+        .get("data")
+        .and_then(|d| d.as_array())
+        .cloned()
+        .unwrap_or_default();
     let mut models: Vec<String> = items
         .iter()
         .filter_map(|m| m.get("id").and_then(|v| v.as_str()).map(str::to_string))

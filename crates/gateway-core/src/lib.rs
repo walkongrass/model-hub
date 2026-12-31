@@ -8,4 +8,4 @@ pub mod time_window;
 pub mod upstream;
 
 pub use config::{Channel, Protocol, TimeWindow};
-pub use proxy::{GatewayState, GatewayOptions, build_router};
+pub use proxy::{build_router, GatewayOptions, GatewayState};

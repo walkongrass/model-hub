@@ -16,6 +16,11 @@ fn gateway_addr(state: tauri::State<'_, GatewayAddr>) -> String {
     state.0.clone()
 }
 
+#[tauri::command]
+fn app_version() -> String {
+    env!("CARGO_PKG_VERSION").to_string()
+}
+
 fn show_main_window(app: &tauri::AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
@@ -27,7 +32,11 @@ fn show_main_window(app: &tauri::AppHandle) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![admin_token, gateway_addr])
+        .invoke_handler(tauri::generate_handler![
+            admin_token,
+            gateway_addr,
+            app_version
+        ])
         .setup(|app| {
             let data_dir = dirs::data_local_dir()
                 .unwrap_or_else(|| std::env::temp_dir())

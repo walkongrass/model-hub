@@ -88,12 +88,8 @@ fn default_true() -> bool {
 pub fn endpoint_url(protocol: Protocol, base_url: &str, suffix: &str) -> String {
     let mut base = base_url.trim().trim_end_matches('/').to_string();
     let v1_markers: &[&str] = match protocol {
-            Protocol::OpenAi => &[
-                "/chat/completions",
-                "/responses",
-                "/completions",
-            ],
-            Protocol::Anthropic => &["/v1/messages", "/messages"],
+        Protocol::OpenAi => &["/chat/completions", "/responses", "/completions"],
+        Protocol::Anthropic => &["/v1/messages", "/messages"],
     };
     for marker in v1_markers {
         if let Some(stripped) = base.strip_suffix(marker) {
@@ -118,19 +114,35 @@ mod tests {
     #[test]
     fn endpoint_normalization() {
         assert_eq!(
-            endpoint_url(Protocol::OpenAi, "https://api.openai.com", "/chat/completions"),
+            endpoint_url(
+                Protocol::OpenAi,
+                "https://api.openai.com",
+                "/chat/completions"
+            ),
             "https://api.openai.com/v1/chat/completions"
         );
         assert_eq!(
-            endpoint_url(Protocol::OpenAi, "https://api.openai.com/v1/", "/chat/completions"),
+            endpoint_url(
+                Protocol::OpenAi,
+                "https://api.openai.com/v1/",
+                "/chat/completions"
+            ),
             "https://api.openai.com/v1/chat/completions"
         );
         assert_eq!(
-            endpoint_url(Protocol::OpenAi, "https://relay.test/v1/chat/completions", "/chat/completions"),
+            endpoint_url(
+                Protocol::OpenAi,
+                "https://relay.test/v1/chat/completions",
+                "/chat/completions"
+            ),
             "https://relay.test/v1/chat/completions"
         );
         assert_eq!(
-            endpoint_url(Protocol::Anthropic, "https://api.anthropic.com/v1/messages", "/messages"),
+            endpoint_url(
+                Protocol::Anthropic,
+                "https://api.anthropic.com/v1/messages",
+                "/messages"
+            ),
             "https://api.anthropic.com/v1/messages"
         );
         assert_eq!(
