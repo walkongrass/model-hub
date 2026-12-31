@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Model Hub · 统一模型网关</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">MH</span>
+      <div>
+        <h1>Model Hub</h1>
+        <p>统一模型地址与名称 · 本地网关</p>
+      </div>
+    </div>
+    <div class="topmeta">
+      <div class="chip"><span>服务地址</span><code id="gateway-addr">http://127.0.0.1:13456</code></div>
+      <div class="chip"><span>管理令牌</span><code id="admin-token">—</code><button class="mini" id="copy-admin">复制</button></div>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab active" data-tab="channels">通道与模型映射</button>
+    <button class="tab" data-tab="keys">本地 API Key</button>
+    <button class="tab" data-tab="stats">用量统计</button>
+  </nav>
+
+  <main>
+    <!-- 通道管理 -->
+    <section id="tab-channels" class="panel active">
+      <div class="grid">
+        <div class="card">
+          <div class="card-head">
+            <h2 id="form-title">新增通道</h2>
+            <button class="ghost" id="reset-form">清空表单</button>
+          </div>
+          <form id="channel-form" class="form">
+            <label>复用已有厂商配置（只带出协议 / Base URL / 凭据 / 鉴权方式，不改本地模型名与上游模型）
+              <select id="f-vendor-template">
+                <option value="">自定义（新建厂商配置）</option>
+              </select>
+            </label>
+            <div class="row">
+              <label>通道名称<input id="f-name" placeholder="例如 DeepSeek 主力" /></label>
+              <label>统一模型名 *<input id="f-virtual" placeholder="例如 coder" required /></label>
+            </div>
+            <div class="row">
+              <label>厂商协议 *
+                <select id="f-protocol">
+                  <option value="openai">openai-compatible</option>
+                  <option value="anthropic">anthropic-compatible</option>
+                </select>
+              </label>
+              <label>优先级（越小越优先）<input id="f-priority" type="number" value="0" /></label>
+            </div>
+            <label>Base URL *<input id="f-base" placeholder="https://api.deepseek.com 或 https://api.anthropic.com" required /></label>
+            <div class="row">
+              <label>鉴权方式
+                <select id="f-auth-mode">
+                  <option value="api_key">API Key（x-api-key / Bearer）</option>
+                  <option value="token">Token（Authorization: Bearer）</option>
+                </select>
+              </label>
+              <label>上游真实模型名 *<input id="f-upstream" placeholder="例如 deepseek-chat" required /></label>
+            </div>
+            <label id="f-key-label">上游 API Key<input id="f-key" type="password" placeholder="本地模型可留空" autocomplete="off" /></label>
+            <label>允许调用时间段（本机时区，分号分隔；留空=全天）
+              <input id="f-windows" placeholder="09:00-12:00;14:00-23:00 或 22:00-02:00" />
+            </label>
+            <label>批量添加模型（可选；每行一条 <code>本地模型名=上游模型名</code> 或只写上游模型名，全部沿用上方厂商配置与优先级顺序）
+              <textarea id="f-batch" rows="3" placeholder="coder=glm-5.3-flash&#10;fast=glm-5.3-flashx"></textarea>
+            </label>
+            <label class="check"><input id="f-enabled" type="checkbox" checked /> 启用该通道</label>
+            <label class="check"><input id="f-no-thinking" type="checkbox" /> 关闭思考模式（Anthropic 上游生效：如智谱 glm-5.3-flash 会先思考数秒到数十秒，勾选后直接出正文，首字明显更快）</label>
+            <div class="actions">
+              <button type="submit" class="primary">保存通道</button>
+              <button type="button" id="btn-test-form" class="secondary">测试当前参数</button>
+              <button type="button" id="btn-models-form" class="ghost">拉取上游模型</button>
+            </div>
+            <div id="test-output" class="notice hidden"></div>
+          </form>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <h2>已配置通道</h2>
+            <span class="hint">同一时间段内按优先级升序选用第一个可用通道；同一统一模型名可保存多条通道映射到不同厂商</span>
+          </div>
+          <div class="filters">
+            <select id="ch-filter-status" title="按启用状态筛选">
+              <option value="all">全部状态</option>
+              <option value="on">已启用</option>
+              <option value="off">已停用</option>
+            </select>
+            <select id="ch-filter-vendor" title="按通道商筛选"></select>
+            <input id="ch-filter-q" type="search" placeholder="搜索模型名称（统一名 / 上游名，模糊匹配）" />
+            <button type="button" id="ch-filter-clear" class="ghost mini">重置</button>
+            <span id="ch-filter-count" class="hint"></span>
+          </div>
+          <div id="channel-list" class="list"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 本地 Key -->
+    <section id="tab-keys" class="panel">
+      <div class="grid">
+        <div class="card">
+          <div class="card-head"><h2>生成本地 API Key</h2></div>
+          <div class="inline-form">
+            <input id="key-name" placeholder="Key 名称，例如 claude-code" />
+            <button id="btn-create-key" class="primary">生成</button>
+          </div>
+          <p class="hint">明文 Key 保存在本地数据库，可在下方列表随时查看/重复复制；旧版 Key 可点「补录明文」粘贴客户端正在用的 Key。业务请求使用 <code>Authorization: Bearer &lt;本地 Key&gt;</code> 或 <code>x-api-key</code>。</p>
+          <div id="new-key" class="notice hidden"></div>
+          <div id="key-list" class="list"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h2>客户端接入示例</h2></div>
+          <h3>Claude Code</h3>
+          <pre id="snippet-cc"></pre>
+          <h3>Codex / OpenAI 兼容客户端</h3>
+          <pre id="snippet-codex"></pre>
+          <p class="hint">统一模型名填 <code>coder</code> 等你在通道里定义的名称，无需关心底层厂商与真实模型名。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 用量统计 -->
+    <section id="tab-stats" class="panel">
+      <div class="stats-toolbar">
+        <div class="subtabs">
+          <button class="subtab active" data-subtab="overview">用量概览</button>
+          <button class="subtab" data-subtab="logs">请求明细</button>
+        </div>
+        <div class="inline-form stats-controls">
+          <select id="stats-days">
+            <option value="7">近 7 天</option>
+            <option value="30" selected>近 30 天</option>
+            <option value="90">近 90 天</option>
+            <option value="365">近 1 年</option>
+          </select>
+          <button id="btn-refresh-stats" class="secondary">刷新</button>
+          <label class="check"><input id="stats-auto" type="checkbox" /> 定时刷新</label>
+          <select id="stats-interval" title="自动刷新间隔">
+            <option value="10">10 秒</option>
+            <option value="30" selected>30 秒</option>
+            <option value="60">1 分钟</option>
+            <option value="300">5 分钟</option>
+          </select>
+          <span id="stats-last" class="hint"></span>
+        </div>
+      </div>
+      <div id="stats-sub-overview" class="subpanel active">
+        <div id="summary-cards" class="summary"></div>
+        <div class="card">
+          <h3>按通道 × 上游模型</h3>
+          <div id="channel-stats"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>按日期 × 模型用量</h3>
+            <div class="inline-form">
+              <select id="chart-metric" title="柱状图指标">
+                <option value="tokens">Token 用量</option>
+                <option value="requests">请求数</option>
+              </select>
+            </div>
+          </div>
+          <div id="usage-chart" class="chart"></div>
+          <div id="usage-chart-legend" class="chart-legend"></div>
+        </div>
+      </div>
+      <div id="stats-sub-logs" class="subpanel">
+        <div class="card">
+          <h3>请求明细</h3>
+          <div id="recent-logs"></div>
+          <div id="logs-pager" class="pager"></div>
+        </div>
+        <div class="card">
+          <h3>明细保留策略</h3>
+          <div class="inline-form retention-form">
+            <span class="hint">明细保留天数</span>
+            <input id="log-retention" type="number" min="1" max="3650" step="1" />
+            <button id="btn-save-retention" class="primary">保存</button>
+            <button id="btn-cleanup-now" class="secondary">立即清理过期明细</button>
+            <span id="retention-msg" class="hint"></span>
+          </div>
+          <div class="hint">网关启动时及之后每小时自动清理一次早于保留天数的请求明细（含请求体/响应体）；新建请求的记录不受影响。</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="log-dialog" class="log-dialog">
+    <div class="dialog-head">
+      <h3 id="log-detail-title">请求明细</h3>
+      <button class="ghost" id="log-detail-close">关闭</button>
+    </div>
+    <div id="log-detail-meta" class="meta-grid"></div>
+    <div id="log-detail-error" class="notice err hidden"></div>
+    <div class="detail-panes">
+      <div class="detail-pane">
+        <div class="pane-head"><span>请求</span><button class="mini" id="copy-req">复制</button></div>
+        <pre id="log-detail-req"></pre>
+      </div>
+      <div class="detail-pane">
+        <div class="pane-head"><span>响应</span><button class="mini" id="copy-resp">复制</button></div>
+        <pre id="log-detail-resp"></pre>
+      </div>
+    </div>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

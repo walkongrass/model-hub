@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Model Hub",
+  "version": "0.4.2",
+  "identifier": "com.modelhub.desktop",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Model Hub - 统一模型网关",
+        "width": 1220,
+        "height": 800,
+        "minWidth": 900,
+        "minHeight": 600
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src 'self' http://127.0.0.1:13456 http://localhost:13456; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "publisher": "Model Hub",
+    "copyright": "Copyright (c) 2026 Model Hub",
+    "category": "DeveloperTool",
+    "shortDescription": "本地 LLM 网关：统一模型别名、本地 Key、时间窗排序与用量统计",
+    "longDescription": "Model Hub 在本机启动一个兼容 Anthropic 与 OpenAI 协议的网关，把不同厂商的模型映射为统一模型名与统一地址，支持本地 API Key、按允许时间段筛选通道并按优先级排序、总体与通道×模型用量统计。",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": ["SimpChinese"],
+        "displayLanguageSelector": false,
+        "compression": "lzma",
+        "installerIcon": "icons/icon.ico"
+      }
+    }
+  }
+}
